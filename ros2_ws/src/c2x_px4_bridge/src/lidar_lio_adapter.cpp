@@ -42,6 +42,7 @@
  * portata in sistema mondo usando l'odometria di PX4, cioe' proprio la stima
  * che vogliamo sostituire.
  */
+#include <c2x_px4_bridge/montaggio_lidar.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -89,6 +90,9 @@ public:
     const auto off = this->declare_parameter<std::vector<double>>(
         "lidar_offset_body", std::vector<double>{ 0.0, 0.0, 0.25 });
     if (off.size() == 3) offset_ = Eigen::Vector3d(off[0], off[1], off[2]);
+    // Rotazione del sensore sul corpo (Mid-360 inclinato, vedi montaggio_lidar.hpp).
+    rot_montaggio_ = c2x::rotazioneDaGradi(this->declare_parameter<std::vector<double>>(
+        "lidar_rot_body", std::vector<double>{ 0.0, 0.0, 0.0 })).toRotationMatrix();
     auto iscrivi = [this](const std::string& topic, Stato& st) {
       return this->create_subscription<nav_msgs::msg::Odometry>(topic,
           rclcpp::QoS(rclcpp::KeepLast(5)), [&st](const nav_msgs::msg::Odometry::ConstSharedPtr m) {
@@ -189,8 +193,9 @@ private:
     if (io_.valido && !compagni_.empty()) {
       const rclcpp::Time tc(in.header.stamp, RCL_ROS_TIME);
       const double dt_io = std::clamp((tc - io_.t).seconds(), -0.3, 0.3);
-      r_ws = io_.q.toRotationMatrix();
-      const Eigen::Vector3d t_sensore = io_.p + io_.v * dt_io + r_ws * offset_;
+      const Eigen::Matrix3d r_corpo = io_.q.toRotationMatrix();
+      const Eigen::Vector3d t_sensore = io_.p + io_.v * dt_io + r_corpo * offset_;
+      r_ws = r_corpo * rot_montaggio_;   // sensore -> mondo
       for (const auto& kv : compagni_) {
         const Stato& c = kv.second;
         if (!c.valido) continue;
@@ -292,6 +297,7 @@ private:
   int drone_id_ = 1;
   double raggio_ = 0.6, giu_ = 0.45, su_ = 0.55;
   Eigen::Vector3d offset_ = Eigen::Vector3d(0.0, 0.0, 0.25);
+  Eigen::Matrix3d rot_montaggio_ = Eigen::Matrix3d::Identity();
   Stato io_;
   std::map<int, Stato> compagni_;
   std::vector<rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr> odom_subs_;

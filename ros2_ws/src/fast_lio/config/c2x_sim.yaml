@@ -22,6 +22,31 @@
 # 3. extrinsic_est_en: false. La stima in linea degli estrinseci serve quando
 #    non si conoscono; qui sono noti ed esatti per costruzione, e lasciarla
 #    accesa aggiunge stati liberi al filtro senza alcun guadagno.
+#
+# 4. rot_iniziale (30 novembre 2026). Il lidar del modello e' inclinato di 45 gradi in avanti
+#    e la sua IMU con lui: senza, la terna del mondo di FAST-LIO (quella della IMU all'avvio)
+#    sarebbe inclinata di 45 gradi. Lo passa il lancio, letto dal modello x500_mid360 (una sola
+#    fonte per modello, FAST-LIO e ponti): vedi IMU_init in IMU_Processing.hpp. La posa del
+#    CORPO del drone la ricavano poi i ponti (lidar_rot_body).
+#
+# 5. PAVIMENTO PIATTO (9 dicembre 2026, mapping.pavimento_piatto, di serie spento; il lancio lo
+#    accende con PAVIMENTO_PIATTO=1 e calcola mapping.pavimento_quota). In cubicle_office a 2 m/s la
+#    quota della stima seguiva le discese ma solo in parte le salite e finiva 30-50 cm sotto il vero:
+#    oltre 15-20 cm di errore il pavimento esce dalla soglia dei piani (|d| < 0.11 x radice della
+#    distanza, mapping.tolleranza_piani 0.9 come FAST-LIO) e non corregge piu'. Allargare la soglia
+#    per tutti peggiora (0.5/0.3/0.2: associazioni sbagliate). Il vincolo confronta le superfici
+#    orizzontali della mappa ben sotto il sensore col pavimento vero: quota da 47 a 2.3 cm (p95) sul
+#    rigioco della stessa missione (scripts/rigioca_fastlio.py), 1-2 cm in volo anche a 1.5 rad/s
+#    d'imbardata. SOLO SU PAVIMENTO PIANO: al parco la piattaforma dei giochi sembrerebbe pavimento.
+#
+# 6. MAPPA A 0.15 M COL PAVIMENTO PIATTO (9 dicembre 2026, lo passa il lancio insieme al vincolo):
+#    filter_size_surf e filter_size_map 0.15 invece di 0.2. Rigiocando la missione di cubicle_office
+#    2026-12-09_1637 (2 m/s, rigiochi ora deterministici, scripts/valuta_lio.py contro la verita'):
+#    errore orizzontale assoluto mediano 9.7 -> 4.9 cm (p95 17.9 -> 10.6), quota 2.2 -> 1.6 cm, forma
+#    della quota 2.1 -> 0.1 cm. La deriva orizzontale nasceva nei primi 15-30 s (salita e giro
+#    iniziale vicino al pavimento: 5-6 cm a 0.2, 1.5 a 0.15). Senza il vincolo resta 0.2 (vedi sotto:
+#    a 0.15 la quota derivava). A 0.1 peggio (errori sparsi fino a 18 cm). Costa circa il doppio dei
+#    punti per scansione: sul Jetson va verificato.
 /**:
     ros__parameters:
         # L'orologio e' quello della simulazione: lidar e IMU sono entrambi
@@ -30,7 +55,14 @@
         use_sim_time: true
 
         feature_extract_enable: false
-        point_filter_num: 3
+        # 3 -> 2 (1 dicembre 2026). Si tiene un punto ogni point_filter_num nell'ordine della nuvola
+        # organizzata (64 anelli x 300 colonne): a 3 restano 100 punti per anello, che a qualche
+        # metro distano quanto le celle da 0.2 m della mappa, e i 5 vicini con cui FAST-LIO stima i
+        # piani vengono quasi tutti dallo stesso anello. Col lidar davanti all'altezza del drone (24 cm
+        # dal pavimento) la stima nasceva inclinata gia' a drone fermo alla partenza di cubicle_office:
+        # beccheggio dopo ~60 s +0.65/+0.70 gradi a 3, +0.67 a 7, +0.13/+0.15 a 1, -0.03 a 2; zona
+        # cieca a 1.0 m +0.73, celle a 0.1 m +0.37. In volo: quota alla deriva di 22-26 cm con 3.
+        point_filter_num: 2
         max_iteration: 3
         # 0.5 -> 0.2 (ottobre 2026). Misurato rifacendo girare FAST-LIO sui dati
         # registrati di un volo, contro la posa vera di Gazebo: con la mappa a
@@ -69,6 +101,10 @@
             fov_degree: 360.0
             det_range: 20.0              # come sdf_map.max_ray_length dello stack
             extrinsic_est_en: false      # vedi nota 3
+            # Stato tenuto fermo finche' la IMU non vede un moto (1 dicembre 2026, vedi in testa a
+            # laserMapping.cpp): a drone appoggiato la stima non si inclina piu'.
+            fermo_fino_al_moto: true
+            # rot_iniziale: dal lancio, vedi nota 4
             extrinsic_T: [ 0.0, 0.0, 0.0 ]
             extrinsic_R: [ 1., 0., 0.,
                            0., 1., 0.,

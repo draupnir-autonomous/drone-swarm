@@ -1,0 +1,12 @@
+inizio:          2026-12-02 15:11:35
+fine:            2026-12-02 15:22:12
+comando:         ODOM_SOURCE=lio PIANIFICATORE=epic VEL_MAX=1.0 EPIC_PARAMETRI="politica.attiva=true" SCANSIONI=1 GIRO_INIZIALE=0.5 MAPPA_REALISTICA=1 FOTO=1 TEMPO_SIM=1 GPU_EGL=1 ./scripts/run_multi_exploration.sh cubicle_office 1
+droni:           1
+RTF medio:       1.00 (173 campioni)
+mondo:           cubicle_office (/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/cubicle_office.sdf)
+GPS in PX4:      spento
+GUI di Gazebo:   N
+macchina:        x86_64, clock CPU fissati: no
+esplorazione finita: 1/1 droni
+crash rilevati:      0
+divergenze FAST-LIO: 0

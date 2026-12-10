@@ -9,12 +9,13 @@ file .sdf e scrive in --uscita tutto quello che serve a run_multi_exploration.sh
                 250 Hz, coordinate geografiche e luce se mancano, URI relativi resi
                 assoluti; per i mondi APERTI un recinto alto 4 m attorno alla zona da
                 esplorare (vedi sotto)
-  config.yaml   parametri dello stack di esplorazione
+  config.yaml   zona da esplorare per il pianificatore (parametri ROS zona.*), qualunque
+                pianificatore sia: con C2-Explorer era la sua configurazione completa
   mondo.env     variabili per lo script di run (nome, percorsi, pose di partenza)
   mondo.json    lo stesso in forma leggibile, archiviato con la run
 
 Mondi TARATI (cubicle_office, office_small, empty_room, open_field, parco): pose di
-partenza e configurazione misurate nelle campagne, come prima. Per ogni altro mondo si
+partenza e zona da esplorare misurate nelle campagne con C2-Explorer. Per ogni altro mondo si
 ricava tutto dalla geometria di collisione (geometria_mondo.py):
 
   zona da esplorare  ingombro degli ostacoli fra 0.1 e 2.5 m di quota, +0.5 m, al
@@ -55,10 +56,9 @@ WS = os.path.dirname(QUI)
 PROGETTO = os.path.dirname(WS)
 MONDI = [os.path.join(WS, 'src', 'c2x_worlds', 'worlds'),
          os.path.join(PROGETTO, 'PX4-Autopilot', 'Tools', 'simulation', 'gz', 'worlds')]
-CONFIG = os.path.join(WS, 'src', 'exploration_manager', 'config')
-# Configurazione di partenza per i mondi nuovi: quella con tutte le tarature e le
-# protezioni (cubicle_office, Jetson, ottobre 2026); cambiano solo zona e mappa.
-CONFIG_BASE = 'multi_drone_cubicle_office.yaml'
+# Quota minima della zona da esplorare: sotto il terreno (a 0), cosi' il pavimento ci sta
+# dentro e conta come superficie da vedere e fotografare (era sdf_map.box_min_z di C2).
+ZONA_ZMIN = -0.5
 QUOTA_APPOGGIO = 0.227   # corpo dell'x500 appoggiato sui pattini (vedi run_multi_exploration.sh)
 LATO_MAX = 40.0          # lato massimo della zona da esplorare, in metri
 LUCE = """<light type="directional" name="sole">
@@ -72,29 +72,36 @@ COORDINATE = """<spherical_coordinates>
   <elevation>0</elevation>
 </spherical_coordinates>"""
 
-# Mondi gia' tarati: partenze "x,y" (una per drone, nell'ordine) e configurazione,
-# misurate nelle campagne. Erano nello script di run fino a ottobre 2026.
+# Mondi gia' tarati: partenze "x,y" (una per drone, nell'ordine) e zona da esplorare
+# (xmin, ymin, xmax, ymax, quota massima), misurate nelle campagne. La zona viene dalle
+# configurazioni di C2-Explorer (sdf_map.box_*, tag git c2x-explorer-finale).
 TARATI = {
     # In fila lungo y con 4 m di passo. A 1.5 m i droni si contendevano le stesse
     # frontiere iniziali; ai tre angoli (27-38 m) restavano fuori portata radio e non
     # si coordinavano mai. 4 m: settori di partenza distinti ed estremi a 8 m, dentro
     # r_comm (10 m) per il primo giro di MeetingOpt.
-    'empty_room': (['0,-4', '0,0', '0,4', '0,-8', '0,8', '4,0'], 'multi_drone_empty_room.yaml'),
+    'empty_room': (['0,-4', '0,0', '0,4', '0,-8', '0,8', '4,0'], (-9.8, -9.8, 9.8, 9.8, 2.6)),
     # Lungo il corridoio ovest (x = -13.5), che sulla geometria ricostruita ha almeno
     # 1 m di margine libero da y=-10 a y=+10: la linea di partenza del paper, con 4 m
     # di passo (stesse ragioni di empty_room).
     'cubicle_office': (['-13.5,-4', '-13.5,0', '-13.5,4', '-13.5,-8', '-13.5,8', '-13.5,2'],
-                       'multi_drone_cubicle_office.yaml'),
+                       (-16.0, -16.0, 16.0, 16.0, 2.5)),
     # Ufficio ritagliato a 16x16 m: la linea x=-3.5 e' quella col margine minimo piu'
     # alto fra quelle provate (0.8-1.3 m nei tre punti).
     'office_small': (['-3.5,-3', '-3.5,0', '-3.5,3', '-3.5,-5', '-3.5,5', '-2.0,0'],
-                     'multi_drone_office_small.yaml'),
+                     (-7.4, -7.9, 8.1, 7.5, 2.5)),
+    # Pavimento a piu' livelli (mondo_rampe.py, 9 dic 2026): inseguimento del terreno. Partenze in
+    # piano nella stanza sud-ovest; zona fino a 2.8 m (piattaforma 0.6 + 1.3 dal suolo + margine).
+    'rampe': (['-8,-6', '-8,-3', '-7,-1', '-8,2', '-6.5,-6.5', '-7,3'], (-9.8, -7.8, 9.8, 7.8, 2.8)),
+    # Stessa geometria con le texture (mondo_texture.py): per misurare la mappa a colori.
+    'office_small_texture': (['-3.5,-3', '-3.5,0', '-3.5,3', '-3.5,-5', '-3.5,5', '-2.0,0'],
+                             (-7.4, -7.9, 8.1, 7.5, 2.5)),
     # Campo 20x20 m recintato: 3 m di passo nell'area centrale, libera entro 6 m
     # dall'origine (4 m porterebbero i droni esterni troppo vicini agli ostacoli).
-    'open_field': (['0,-3', '0,0', '0,3', '3,-3', '3,0', '3,3'], 'multi_drone_open_field.yaml'),
+    'open_field': (['0,-3', '0,0', '0,3', '3,-3', '3,0', '3,3'], (-9.5, -9.5, 9.5, 9.5, 3.5)),
     # Parco 31x31 m (make_parco.py): in fila lungo y=-5.5 fra marciapiede e prato, 3 m
     # di passo; distanze vere dall'ostacolo piu' vicino 2.5, 3.1, 3.2, 2.7, 2.6, 1.3 m.
-    'parco': (['-13,-5.5', '-10,-5.5', '-7,-5.5', '-4,-5.5', '-1,-5.5', '2,-5.5'], 'multi_drone_parco.yaml'),
+    'parco': (['-13,-5.5', '-10,-5.5', '-7,-5.5', '-4,-5.5', '-1,-5.5', '2,-5.5'], (-15.5, -15.5, 15.5, 15.5, 2.2)),
 }
 
 
@@ -245,24 +252,15 @@ def recinto(xmin, ymin, xmax, ymax, h=4.0, s=0.3):
     return ET.fromstring(f'<model name="c2x_recinto"><static>true</static>{link}</model>')
 
 
-def config_generica(xmin, ymin, xmax, ymax, zmax, nome, origine):
-    testo = open(os.path.join(CONFIG, CONFIG_BASE)).read()
-    m = 1.5
-    valori = {'sdf_map.map_size_x': xmax - xmin + 2 * m, 'sdf_map.map_size_y': ymax - ymin + 2 * m,
-              'sdf_map.box_min_x': xmin, 'sdf_map.box_min_y': ymin,
-              'sdf_map.box_max_x': xmax, 'sdf_map.box_max_y': ymax, 'sdf_map.box_max_z': zmax,
-              # celle di spartizione fra droni: ~4 per lato, come su cubicle_office (7.5 m su 31)
-              'partitioning.grid_size': float(np.clip(round(max(xmax - xmin, ymax - ymin) / 4 * 2) / 2, 4.0, 10.0))}
-    for k, v in valori.items():
-        testo, n = re.subn(rf'^(\s*){re.escape(k)}:.*$', rf'\g<1>{k}: {v:.2f}', testo, count=1, flags=re.M)
-        if n != 1:
-            sys.exit(f'ERRORE: {k} non trovato in {CONFIG_BASE}')
-    testo = re.sub(r'^(\s*)sdf_map\.map_size_x:(.*)$',
-                   rf'\g<1>sdf_map.map_origin_x: {xmin - m:.2f}\n\g<1>sdf_map.map_origin_y: {ymin - m:.2f}\n'
-                   r'\g<1>sdf_map.map_size_x:\2', testo, count=1, flags=re.M)
-    testa = (f'# GENERATO DA scripts/prepara_mondo.py per il mondo "{nome}" ({origine}).\n'
-             f'# Base: {CONFIG_BASE}; cambiano solo zona da esplorare, mappa e celle di spartizione.\n')
-    return testa + testo
+def config_zona(xmin, ymin, xmax, ymax, zmax, nome, origine):
+    """Zona da esplorare come file di parametri ROS, per il nodo del pianificatore."""
+    righe = [f'# GENERATO DA scripts/prepara_mondo.py per il mondo "{nome}" ({origine}).',
+             '# Zona da esplorare in coordinate mondo (m, terreno a quota 0).',
+             '/**:', '  ros__parameters:']
+    for k, v in (('min_x', xmin), ('min_y', ymin), ('min_z', ZONA_ZMIN),
+                 ('max_x', xmax), ('max_y', ymax), ('max_z', zmax)):
+        righe.append(f'    zona.{k}: {v:.2f}')
+    return '\n'.join(righe) + '\n'
 
 
 def main():
@@ -281,12 +279,12 @@ def main():
     info = {'nome': nome, 'origine': origine, 'droni': a.droni}
 
     if nome in TARATI and not os.environ.get('SPAWN') and not os.environ.get('BOX'):
-        pose, cfg = TARATI[nome]
+        pose, (xmin, ymin, xmax, ymax, zmax) = TARATI[nome]
         if a.droni > len(pose):
             sys.exit(f'ERRORE: per {nome} sono tarate {len(pose)} partenze')
         partenze = [tuple(float(v) for v in p.split(',')) + (0.0,) for p in pose[:a.droni]]
-        testo_cfg = open(os.path.join(CONFIG, cfg)).read()
-        info.update(tarato=True, config_origine=cfg)
+        testo_cfg = config_zona(xmin, ymin, xmax, ymax, zmax, nome, origine)
+        info.update(tarato=True, zona=[xmin, ymin, xmax, ymax], quota_zona=zmax)
     else:
         geo = gm.carica(origine, radici)
         avvisi += geo.avvisi
@@ -347,10 +345,10 @@ def main():
             d = float(geo.distanza(np.array([[x, y, z] for z in (0.3, 0.8, 1.3)])).min())
             if d < 0.8:
                 avvisi.append(f'partenza ({x:.1f},{y:.1f}) a soli {d:.2f} m da un ostacolo')
-        testo_cfg = config_generica(xmin, ymin, xmax, ymax, zmax, nome, origine)
+        testo_cfg = config_zona(xmin, ymin, xmax, ymax, zmax, nome, origine)
         info.update(tarato=False, zona=[round(v, 2) for v in (xmin, ymin, xmax, ymax)], quota_zona=zmax,
                     aperto=bool(aperto), raggi_in_fuga=round(fuga, 3), recinto=bool(metti_recinto),
-                    soffitto=coperto, config_origine=CONFIG_BASE)
+                    soffitto=coperto)
 
     sdf_out = os.path.join(a.uscita, nome + '.sdf')
     albero.write(sdf_out, encoding='unicode', xml_declaration=True)
@@ -369,7 +367,8 @@ def main():
         f.write('SPAWN_POSES=(' + ' '.join(shlex.quote(p) for p in pose) + ')\n')
     print(f'mondo {nome} ({origine})')
     if info.get('tarato'):
-        print(f'  tarato: partenze e configurazione da {info["config_origine"]}')
+        print(f'  tarato: partenze e zona x {xmin:.1f}..{xmax:.1f}  y {ymin:.1f}..{ymax:.1f}  '
+              f'quota fino a {zmax} m')
     else:
         print(f'  zona da esplorare x {xmin:.1f}..{xmax:.1f}  y {ymin:.1f}..{ymax:.1f}  quota fino a {zmax} m'
               f' ({"soffitto" if info["soffitto"] else "cielo aperto"})')

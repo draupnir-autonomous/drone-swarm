@@ -54,8 +54,8 @@ non vale sul PC (x86_64) e viceversa.
 - **Le build non si scambiano mai.** `ros2_ws/build install log`, `PX4-Autopilot/build`, l'SDK
   Livox e l'agente DDS si compilano su ogni macchina; alcuni pacchetti usano `-march=native`,
   quindi la build vale solo sulla CPU dove è stata fatta. Git le esclude già.
-- **I flag di compilazione si scelgono da soli**: fast_lio, fast_livo2 e rpg_vikit hanno il ramo
-  ARM e il ramo x86 (`CMAKE_SYSTEM_PROCESSOR`). Nel repo non ci sono binari compilati.
+- **I flag di compilazione si scelgono da soli**: fast_lio ha il ramo ARM e il ramo x86
+  (`CMAKE_SYSTEM_PROCESSOR`). Nel repo non ci sono binari compilati.
 - **Dipendenze**: `setup_macchina.sh --dipendenze` lancia `setup_jetson_jazzy.sh` su ARM e
   `setup_jazzy.sh` su x86, poi su tutte e due la parte comune: `rosdep` sui `package.xml` del
   workspace, SciPy e **Open3D 0.20.0** (serve a preparare ogni missione; prima non lo installava

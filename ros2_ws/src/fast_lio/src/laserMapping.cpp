@@ -140,6 +140,40 @@ M3D Lidar_R_wrt_IMU(Eye3d);
 MeasureGroup Measures;
 esekfom::esekf<state_ikfom, 12, input_ikfom> kf;
 state_ikfom state_point;
+
+// STATO FERMO FINCHE' IL DRONE NON SI MUOVE (progetto drone, 1 dicembre 2026). A drone appoggiato
+// la stima nasceva inclinata e continuava a inclinarsi: ogni scansione aggiunge alla mappa punti
+// posati con la stima del momento, e un piccolo errore sistematico dei piani si accumula (prove a
+// drone fermo, lidar inclinato davanti all'altezza del drone: +0.65/+0.70 gradi di beccheggio in
+// un minuto alla partenza di cubicle_office, +0.47 e in crescita a una partenza di office_small).
+// Con mapping.fermo_fino_al_moto la mappa nasce dalla prima scansione con la posa iniziale (in
+// piano, mapping.rot_iniziale) e, finche' la IMU non vede un moto (giroscopio oltre
+// soglia_moto_gyr rad/s o accelerometro oltre soglia_moto_acc in frazione di g, rispetto alle medie
+// dell'inizializzazione), lo stato torna a quella posa a ogni scansione e la mappa non cresce.
+// L'aggancio ai piani gira lo stesso (salute su /lio_salute). Al primo moto lo stato si libera per
+// sempre: un drone in volo stazionario non torna mai fermo.
+bool   fermo_fino_al_moto = false, fermo = false;
+double soglia_moto_gyr = 0.05, soglia_moto_acc = 0.03;
+// TOLLERANZA DEI PIANI (progetto drone, 9 dicembre 2026): un punto della scansione vale se dista dal
+// suo piano nella mappa meno di (0.1 / tolleranza_piani) x radice(distanza dal sensore) - FAST-LIO:
+// 0.9, cioe' 13-22 cm per punti a 1.5-4 m. Col lidar inclinato, in cubicle_office a 2 m/s, un errore
+// di quota di 15-20 cm (salita veloce) bastava a scartare TUTTO il pavimento: restavano le pareti,
+// che la quota non la dicono, e la stima restava 30-50 cm sotto il vero per decine di secondi (il
+// pavimento si vedeva benissimo a -1.55 m dal sensore, alla quota vera); i pezzi nuovi di pavimento
+// entravano nella mappa all'altezza sbagliata. Piu' piccola = piu' tollerante (vedi h_share_model).
+double tolleranza_piani = 0.9;
+// PAVIMENTO PIATTO (progetto drone, 9 dicembre 2026; solo al chiuso, di serie spento). In cubicle_office
+// a 2 m/s la quota della stima seguiva le discese ma solo in parte le salite (a cricchetto): 30-50 cm
+// sotto il vero, e oltre 15-20 cm il pavimento usciva dalla soglia dei piani (vedi tolleranza_piani) e
+// non la correggeva piu'; i pezzi nuovi di pavimento entravano nella mappa all'altezza sbagliata.
+// Allargare la soglia per tutti i punti peggiora (associazioni sbagliate). Qui SOLO le superfici
+// orizzontali della mappa ben sotto il sensore (pavimento_sotto m) si confrontano col pavimento vero,
+// orizzontale a quota pavimento_quota nella terna di FAST-LIO (origine = sensore alla partenza:
+// -(quota del corpo appoggiato + lidar sopra il corpo)), con tolleranza pavimento_tolleranza m.
+// Non va usato su terreni non piani (parco).
+bool pavimento_piatto = false;
+double pavimento_quota = -0.237, pavimento_tolleranza = 0.8, pavimento_sotto = 0.4;
+state_ikfom stato_fermo;
 vect3 pos_lid;
 
 nav_msgs::msg::Path path;
@@ -727,9 +761,19 @@ void h_share_model(state_ikfom &s, esekfom::dyn_share_datastruct<double> &ekfom_
         if (esti_plane(pabcd, points_near, 0.1f))
         {
             float pd2 = pabcd(0) * point_world.x + pabcd(1) * point_world.y + pabcd(2) * point_world.z + pabcd(3);
-            float s = 1 - 0.9 * fabs(pd2) / sqrt(p_body.norm());
+            float s_valida = 1 - tolleranza_piani * fabs(pd2) / sqrt(p_body.norm());
+            bool valido = s_valida > 0.9;
+            // pavimento piatto (vedi in testa): superficie orizzontale ben sotto il sensore -> il
+            // pavimento vero, anche se la mappa li' e' stata costruita all'altezza sbagliata
+            if (pavimento_piatto && fabs(pabcd(2)) > 0.95 &&
+                -pabcd(3) / pabcd(2) < s.pos(2) - pavimento_sotto)
+            {
+                pabcd << 0.0f, 0.0f, 1.0f, (float)(-pavimento_quota);
+                pd2 = point_world.z - pavimento_quota;
+                valido = fabs(pd2) < pavimento_tolleranza;
+            }
 
-            if (s > 0.9)
+            if (valido)
             {
                 point_selected_surf[i] = true;
                 normvec->points[i].x = pabcd(0);
@@ -843,6 +887,18 @@ public:
         this->declare_parameter<int>("pcd_save.interval", -1);
         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
+        this->declare_parameter<bool>("mapping.allinea_gravita", false);
+        this->declare_parameter<bool>("mapping.fermo_fino_al_moto", false);
+        this->declare_parameter<double>("mapping.tolleranza_piani", 0.9);
+        this->declare_parameter<bool>("mapping.pavimento_piatto", false);
+        this->declare_parameter<double>("mapping.pavimento_quota", -0.237);
+        this->declare_parameter<double>("mapping.pavimento_tolleranza", 0.8);
+        this->declare_parameter<double>("mapping.pavimento_sotto", 0.4);
+        this->declare_parameter<double>("mapping.soglia_moto_gyr", 0.05);
+        this->declare_parameter<double>("mapping.soglia_moto_acc", 0.03);
+        this->declare_parameter<vector<double>>("mapping.rot_iniziale", vector<double>());
+        this->declare_parameter<double>("mapping.cov_iniziale_rot", 1.0);
+        this->declare_parameter<double>("mapping.cov_iniziale_ba", 0.001);
 
         this->get_parameter_or<bool>("publish.path_en", path_en, true);
         this->get_parameter_or<bool>("publish.effect_map_en", effect_pub_en, false);
@@ -879,6 +935,40 @@ public:
         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
+        this->get_parameter_or<bool>("mapping.allinea_gravita", p_imu->allinea_gravita, false);
+        this->get_parameter_or<double>("mapping.cov_iniziale_rot", p_imu->cov_iniziale_rot, 1.0);
+        this->get_parameter_or<double>("mapping.cov_iniziale_ba", p_imu->cov_iniziale_ba, 0.001);
+        this->get_parameter_or<bool>("mapping.fermo_fino_al_moto", fermo_fino_al_moto, false);
+        this->get_parameter_or<double>("mapping.tolleranza_piani", tolleranza_piani, 0.9);
+        this->get_parameter_or<bool>("mapping.pavimento_piatto", pavimento_piatto, false);
+        this->get_parameter_or<double>("mapping.pavimento_quota", pavimento_quota, -0.237);
+        this->get_parameter_or<double>("mapping.pavimento_tolleranza", pavimento_tolleranza, 0.8);
+        this->get_parameter_or<double>("mapping.pavimento_sotto", pavimento_sotto, 0.4);
+        this->get_parameter_or<double>("mapping.soglia_moto_gyr", soglia_moto_gyr, 0.05);
+        this->get_parameter_or<double>("mapping.soglia_moto_acc", soglia_moto_acc, 0.03);
+        {
+            // Montaggio della IMU sul corpo, [rollio, beccheggio, imbardata] in gradi (vedi
+            // IMU_init): R = Rz(imbardata) * Ry(beccheggio) * Rx(rollio), come la <pose> SDF.
+            vector<double> rpy;
+            this->get_parameter_or<vector<double>>("mapping.rot_iniziale", rpy, vector<double>());
+            if (rpy.size() == 3)
+            {
+                const double k = M_PI / 180.0;
+                p_imu->rot_iniziale = (Eigen::AngleAxisd(rpy[2] * k, V3D::UnitZ()) *
+                                       Eigen::AngleAxisd(rpy[1] * k, V3D::UnitY()) *
+                                       Eigen::AngleAxisd(rpy[0] * k, V3D::UnitX())).toRotationMatrix();
+                p_imu->usa_rot_iniziale = true;
+                RCLCPP_INFO(this->get_logger(), "terna del mondo = corpo all'avvio, IMU montata a "
+                            "rollio %.1f, beccheggio %.1f, imbardata %.1f gradi", rpy[0], rpy[1], rpy[2]);
+            }
+            else if (!rpy.empty())
+            {
+                RCLCPP_ERROR(this->get_logger(), "mapping.rot_iniziale vuole 3 valori (rollio, "
+                             "beccheggio, imbardata in gradi), ne ha %zu: ignorato", rpy.size());
+            }
+            if (p_imu->allinea_gravita && !p_imu->usa_rot_iniziale)
+                RCLCPP_INFO(this->get_logger(), "terna del mondo allineata alla gravita' misurata all'avvio");
+        }
 
         RCLCPP_INFO(this->get_logger(), "p_pre->lidar_type %d", p_pre->lidar_type);
 
@@ -943,7 +1033,12 @@ public:
         {
             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
         }
-        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
+        // CODA DELLA IMU (progetto drone, 9 dicembre 2026): 10 messaggi sono 50 ms a 200 Hz. Il nodo
+        // ha un solo filo: mentre timer_callback elabora una scansione le misure IMU aspettano in
+        // coda, e oltre 50 ms di calcolo le piu' vecchie si perdevano (KEEP_LAST): integrazione con
+        // buchi proprio nei momenti di carico. Visto nei rigiochi in parallelo di rigioca_fastlio.py,
+        // che con le stesse impostazioni davano errori diversi (2.5 o 6.3 cm). 2000 = 10 s.
+        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 2000, imu_cbk);
         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);
@@ -1027,6 +1122,13 @@ private:
                         pointBodyToWorld(&(feats_down_body->points[i]), &(feats_down_world->points[i]));
                     }
                     ikdtree.Build(feats_down_world->points);
+                    if (fermo_fino_al_moto)
+                    {
+                        stato_fermo = kf.get_x();
+                        fermo = true;
+                        RCLCPP_INFO(this->get_logger(), "[fermo] mappa dalla prima scansione: stato "
+                                    "tenuto fermo finche' il drone non si muove");
+                    }
                 }
                 return;
             }
@@ -1042,6 +1144,26 @@ private:
                 return;
             }
             
+            // Drone ancora appoggiato? Moto dalle misure IMU di questa scansione (vedi in testa).
+            if (fermo)
+            {
+                const V3D a0 = p_imu->accMedia(), g0 = p_imu->gyrMedia();
+                double dg = 0.0, da = 0.0;
+                for (const auto &m : Measures.imu)
+                {
+                    const V3D g(m->angular_velocity.x, m->angular_velocity.y, m->angular_velocity.z);
+                    const V3D a(m->linear_acceleration.x, m->linear_acceleration.y, m->linear_acceleration.z);
+                    dg = std::max(dg, (g - g0).norm());
+                    da = std::max(da, (a - a0).norm() / a0.norm());
+                }
+                if (dg > soglia_moto_gyr || da > soglia_moto_acc)
+                {
+                    fermo = false;
+                    RCLCPP_INFO(this->get_logger(), "[fermo] il drone si muove (giroscopio %.3f rad/s, "
+                                "accelerometro %.1f%% di g): stato libero", dg, 100.0 * da);
+                }
+            }
+
             normvec->resize(feats_down_size);
             feats_down_world->resize(feats_down_size);
 
@@ -1068,6 +1190,7 @@ private:
             double t_update_start = omp_get_wtime();
             double solve_H_time = 0;
             kf.update_iterated_dyn_share_modified(LASER_POINT_COV, solve_H_time);
+            if (fermo) kf.change_x(stato_fermo);   // ancora appoggiato: resta la posa di partenza
             state_point = kf.get_x();
             euler_cur = SO3ToEuler(state_point.rot);
             pos_lid = state_point.pos + state_point.rot * state_point.offset_T_L_I;
@@ -1140,7 +1263,7 @@ private:
 
             /*** add the feature points to map kdtree ***/
             t3 = omp_get_wtime();
-            map_incremental();
+            if (!fermo) map_incremental();
             t5 = omp_get_wtime();
             
             /******* Publish points *******/

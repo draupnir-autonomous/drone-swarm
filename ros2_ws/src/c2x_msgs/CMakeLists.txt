@@ -8,18 +8,14 @@ find_package(geometry_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
+  # Riferimento di volo dal pianificatore al ponte dei comandi (position_command_bridge).
   "msg/PositionCommand.msg"
-  "msg/Bspline.msg"
-  # Multi-UAV: task negotiation, neighbour discovery and map-chunk exchange.
+  # Stato di un drone per gli altri (separazione fra droni nel ponte dei comandi).
   "msg/DroneState.msg"
+  # Prontezza al via, letta da scripts/wait_ready.py.
   "msg/ExplorationReady.msg"
-  "msg/MeetingOpt.msg"
-  "msg/MeetingOptResponse.msg"
-  "msg/Heartbeat.msg"
-  "msg/IdxList.msg"
-  "msg/ChunkStamps.msg"
-  "msg/ChunkData.msg"
-  "srv/SolveTSP.srv"
+  # Traiettoria polinomiale fra il pianificatore EPIC e il suo server di traiettoria (esploratore).
+  "msg/PolyTraj.msg"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces
 )
 

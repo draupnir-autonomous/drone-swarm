@@ -18,7 +18,7 @@ find_package(rosgraph_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(PCL REQUIRED COMPONENTS common io)
 
-include_directories(${PCL_INCLUDE_DIRS})
+include_directories(include ${PCL_INCLUDE_DIRS})
 add_definitions(${PCL_DEFINITIONS})
 link_directories(${PCL_LIBRARY_DIRS})
 
@@ -41,10 +41,7 @@ ament_target_dependencies(position_command_bridge rclcpp px4_msgs px4_ros_com c2
   nav_msgs sensor_msgs pcl_conversions std_msgs)
 target_link_libraries(position_command_bridge ${PCL_LIBRARIES})
 
-add_executable(swarm_relay src/swarm_relay.cpp)
-ament_target_dependencies(swarm_relay rclcpp c2x_msgs)
-
-install(TARGETS odometry_bridge cloud_transform_bridge position_command_bridge swarm_relay
+install(TARGETS odometry_bridge cloud_transform_bridge position_command_bridge
                 lidar_lio_adapter lio_to_px4_bridge
   DESTINATION lib/${PROJECT_NAME})
 

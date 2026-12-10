@@ -24,6 +24,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/float64.hpp>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
 #include <px4_msgs/msg/vehicle_command.hpp>
@@ -252,6 +253,14 @@ public:
     // divergenza della stima, il riferimento e' salito a 5.8 m con il soffitto
     // di office_small a 2.3 m.
     max_flight_z_ = this->declare_parameter<double>("max_flight_z", 0.0);
+    // VOLO A QUOTA DAL SUOLO (9 dicembre 2026): con terreno_relativo min_flight_z,
+    // min_flight_z_hard e max_flight_z sono distanze dal SUOLO, e diventano quote a ogni
+    // messaggio di quota_terreno (quota del terreno sotto il drone, dalla mappa del terreno del
+    // pianificatore). Senza messaggi il suolo e' a quota 0 come prima.
+    terreno_relativo_ = this->declare_parameter<bool>("terreno_relativo", false);
+    min_rel_ = min_flight_z_;
+    hard_rel_ = min_flight_z_hard_;
+    max_rel_ = max_flight_z_;
     // Semiampiezza della fascia verticale in cui lo strato reattivo cerca gli
     // ostacoli (vedi onCloud). Abbastanza da coprire l'ingombro del velivolo e
     // quello che gli sta davvero davanti, non abbastanza da includere pavimento
@@ -463,6 +472,19 @@ public:
     // ancora in salita o in rotazione. transient_local per l'iscritto tardivo.
     volo_pronto_pub_ = this->create_publisher<std_msgs::msg::Bool>(
         "volo_pronto", rclcpp::QoS(1).transient_local());
+
+    if (terreno_relativo_) {
+      terreno_sub_ = this->create_subscription<std_msgs::msg::Float64>(
+          "quota_terreno", 10, [this](const std_msgs::msg::Float64::ConstSharedPtr m) {
+            if (!std::isfinite(m->data)) return;
+            // >0: i limiti restano accesi anche su un terreno sotto la quota della partenza
+            min_flight_z_ = std::max(0.01, min_rel_ + m->data);
+            min_flight_z_hard_ = std::max(0.01, hard_rel_ + m->data);
+            if (max_rel_ > 0.0) max_flight_z_ = max_rel_ + m->data;
+          });
+      RCLCPP_INFO(this->get_logger(), "[Quota] relativa al suolo: pavimento %.2f, minimo %.2f, tetto %.2f m dal terreno",
+                  min_rel_, hard_rel_, max_rel_);
+    }
 
     land_sub_ = this->create_subscription<std_msgs::msg::Empty>(
         "land_request", 1, [this](const std_msgs::msg::Empty::ConstSharedPtr) {
@@ -1843,6 +1865,9 @@ private:
   bool ceduto_a_px4_ = false;
   rclcpp::Time ceduto_dal_{ 0, 0, RCL_ROS_TIME };
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr land_sub_;
+  rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr terreno_sub_;
+  bool terreno_relativo_ = false;
+  double min_rel_ = 1.0, hard_rel_ = 0.8, max_rel_ = 0.0;
   uint8_t target_system_ = 1;
   uint64_t setpoint_counter_ = 0;
   uint8_t last_status_ = c2x_msgs::msg::PositionCommand::TRAJECTORY_STATUS_EMPTY;

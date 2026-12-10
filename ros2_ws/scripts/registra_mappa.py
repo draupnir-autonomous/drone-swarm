@@ -61,11 +61,30 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Image, PointCloud2
 
-# Telecamera di bordo: stessa posa e ottica di c2x_description/x500_mid360.
-CAM_T_BODY = np.array([0.10, 0.0, 0.12])
-CAM_PITCH = 0.15            # rad, verso il basso
-CAM_HFOV = 1.5708
-LIDAR_OFFSET = np.array([0.0, 0.0, 0.25])
+def montaggio_dal_modello():
+    """Telecamera e lidar del modello simulato x500_mid360 (pose dei link rispetto a base_link e
+    campo della telecamera), letti come fa il lancio (drone_bringup/esplorazione.launch.py): in
+    simulazione il modello e' l'unica fonte. Prima erano scritti qui, e il 1 dicembre 2026, con lidar
+    e webcam spostati davanti come sul drone vero, sarebbero rimasti vecchi.
+    Restituisce (posizione telecamera, beccheggio verso il basso [rad], campo orizzontale [rad],
+    posizione lidar)."""
+    import xml.etree.ElementTree as ET
+    from ament_index_python.packages import get_package_share_directory
+    sdf = os.path.join(get_package_share_directory('c2x_description'), 'models', 'x500_mid360',
+                       'model.sdf')
+    pose, hfov = {}, None
+    for link in ET.parse(sdf).getroot().iter('link'):
+        posa = link.find('pose')
+        if posa is not None and posa.get('relative_to', 'base_link') == 'base_link':
+            v = [float(x) for x in posa.text.split()] + [0.0] * 6
+            pose[link.get('name')] = v[:6]
+        if link.get('name') == 'camera_link' and link.find('.//horizontal_fov') is not None:
+            hfov = float(link.find('.//horizontal_fov').text)
+    if 'camera_link' not in pose or 'lidar_sensor_link' not in pose or hfov is None:
+        sys.exit(f'[registra_mappa] pose di camera_link/lidar_sensor_link o campo della telecamera '
+                 f'non trovati in {sdf}')
+    cam = pose['camera_link']
+    return np.array(cam[:3]), cam[4], hfov, np.array(pose['lidar_sensor_link'][:3])
 
 
 def quat_to_rot(qw, qx, qy, qz):
@@ -141,10 +160,11 @@ class Registratore(Node):
         self.flussi = {d: Flusso(d) for d in a.droni}
         # Geometria di telecamera e lidar: di serie quella del modello simulato, col drone vero
         # le misure passate da run_reale_exploration.sh.
-        self.cam_t = CAM_T_BODY if a.cam_pos is None else a.cam_pos
-        self.cam_pitch = CAM_PITCH if a.cam_giu is None else math.radians(a.cam_giu)
-        self.cam_hfov = CAM_HFOV if a.cam_hfov is None else math.radians(a.cam_hfov)
-        self.lidar_off = LIDAR_OFFSET if a.lidar_offset is None else a.lidar_offset
+        cam_t, cam_pitch, cam_hfov, lidar_off = montaggio_dal_modello()
+        self.cam_t = cam_t if a.cam_pos is None else a.cam_pos
+        self.cam_pitch = cam_pitch if a.cam_giu is None else math.radians(a.cam_giu)
+        self.cam_hfov = cam_hfov if a.cam_hfov is None else math.radians(a.cam_hfov)
+        self.lidar_off = lidar_off if a.lidar_offset is None else a.lidar_offset
         self.clock = None          # ultimo tempo simulato [s] (solo senza tempo_sim)
         self.buffer = []           # (chiavi, punti, direzioni) delle scansioni non ancora fuse
         # Voxel gia' fusi, in pezzi di dimensione crescente (vedi fondi()).
@@ -152,6 +172,9 @@ class Registratore(Node):
         self.chiavi = np.zeros(0, np.int64)
         self.fotogrammi = []
         self.scansioni = 0
+        # --scansioni: ogni scansione (punti nel mondo, ridotti a --scansioni_voxel) col suo tempo e
+        # la posizione del sensore, per raffina_mappa.py (correzione della deriva dopo il volo)
+        self.scan_salvate = []
         os.makedirs(a.out, exist_ok=True)
         if a.foto:
             os.makedirs(os.path.join(a.out, 'fotogrammi'), exist_ok=True)
@@ -250,6 +273,15 @@ class Registratore(Node):
         direz /= np.maximum(np.linalg.norm(direz, axis=1, keepdims=True), 1e-6)
         k = np.floor(pts / self.vox).astype(np.int64) + (1 << 20)
         chiavi = (k[:, 0] << 42) | (k[:, 1] << 21) | k[:, 2]
+        if self.a.scansioni:
+            ks = np.floor(pts / self.a.scansioni_voxel).astype(np.int64) + (1 << 20)
+            _, primi = np.unique((ks[:, 0] << 42) | (ks[:, 1] << 21) | ks[:, 2], return_index=True)
+            stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+            ora_sim = self.ora_sim() if hasattr(self, 'ora_sim') else None
+            eta = min(max(ora_sim - stamp, 0.0), 2.0) if ora_sim is not None else 0.0
+            with self.lock:
+                self.scan_salvate.append((self.ora() - eta, sensore.astype(np.float32),
+                                          pts[primi].astype(np.float32)))
         with self.lock:
             self.buffer.append((chiavi, pts, direz))
             self.scansioni += 1
@@ -325,21 +357,29 @@ class Registratore(Node):
         img = img.reshape(m.height, m.width, 3)
         if m.encoding == 'bgr8':
             img = img[:, :, ::-1]
+        # --ruota (10 dicembre 2026): la webcam vera montata in verticale manda l'immagine coricata;
+        # raddrizzata qui, il resto (pose, intrinseci, ricostruzione) e' come per una webcam dritta.
+        # In simulazione no: Gazebo disegna gia' l'immagine verticale (modello x500_mid360).
+        if self.a.ruota:
+            img = np.ascontiguousarray(np.rot90(img, k=1 if self.a.ruota > 0 else -1))
+        alt_img, larg_img = img.shape[:2]
         from PIL import Image as PILImage
         # Un drone solo: nomi di prima (00012.jpg). Sciame: prefisso del drone.
         nome = (f'{fl.fotogrammi:05d}.jpg' if len(self.flussi) == 1
                 else f'd{fl.drone}_{fl.fotogrammi:05d}.jpg')
         PILImage.fromarray(np.ascontiguousarray(img)).save(
             os.path.join(self.a.out, 'fotogrammi', nome), quality=92)
-        fx = (m.width / 2.0) / math.tan(self.cam_hfov / 2.0)
+        fx = (larg_img / 2.0) / math.tan(self.cam_hfov / 2.0)
         with self.lock:
             self.fotogrammi.append({'file': nome, 'drone': fl.drone, 't': t_cam.tolist(),
-                                    'R': r_cam.tolist(), 'w': m.width, 'h': m.height,
-                                    'fx': fx, 'fy': fx, 'cx': m.width / 2.0, 'cy': m.height / 2.0,
+                                    'R': r_cam.tolist(), 'w': larg_img, 'h': alt_img,
+                                    'fx': fx, 'fy': fx, 'cx': larg_img / 2.0, 'cy': alt_img / 2.0,
                                     # posa del drone allo scatto (odom_world, quaternione wxyz):
                                     # con questa ricostruisci_mappa.py ricalcola la posa della
                                     # telecamera se le misure si correggono dopo il volo
-                                    'p_corpo': p.tolist(), 'q_corpo': q.tolist()})
+                                    'p_corpo': p.tolist(), 'q_corpo': q.tolist(),
+                                    # stesso orologio delle scansioni (raffina_mappa.py)
+                                    'tempo': self.ora() - eta})
         fl.fotogrammi += 1
         fl.ultimo_kf = (t_cam, r_cam)
 
@@ -362,6 +402,15 @@ class Registratore(Node):
             np.savez(parziale, centri=centri.astype(np.float32), conteggi=self.conteggi,
                      direzioni=dirs.astype(np.float32), voxel=self.vox)
             os.replace(parziale, finale)
+            if self.scan_salvate:
+                quanti = np.array([len(x[2]) for x in self.scan_salvate])
+                np.savez(os.path.join(self.a.out, 'scansioni.npz'),
+                         tempi=np.array([x[0] for x in self.scan_salvate]),
+                         sensori=np.stack([x[1] for x in self.scan_salvate]),
+                         punti=np.concatenate([x[2] for x in self.scan_salvate]),
+                         inizi=np.concatenate([[0], np.cumsum(quanti)[:-1]]), voxel=self.a.scansioni_voxel)
+                print(f'[registra_mappa] {len(quanti)} scansioni salvate per raffina_mappa.py '
+                      f'({quanti.sum()} punti)', flush=True)
         per_drone = ', '.join(f'drone {d}: {fl.scansioni} scansioni, {fl.fotogrammi} foto'
                               for d, fl in self.flussi.items())
         if not self.a.foto:
@@ -392,6 +441,9 @@ def main():
     ap.add_argument('--drone', default='1')
     ap.add_argument('--out', default='/tmp/c2x_mappa_realistica')
     ap.add_argument('--voxel', type=float, default=0.02)
+    ap.add_argument('--scansioni', action='store_true',
+                    help='salva anche ogni scansione (scansioni.npz) per raffina_mappa.py')
+    ap.add_argument('--scansioni_voxel', type=float, default=0.04)
     ap.add_argument('--kf_dist', type=float, default=0.3)
     ap.add_argument('--kf_ang', type=float, default=10.0)
     # --foto: fotogrammi chiave della telecamera per colorare la mappa 3D (lo passa
@@ -415,6 +467,10 @@ def main():
                     help='campo di vista orizzontale della telecamera [gradi]')
     ap.add_argument('--cam_ritardo', type=float, default=0.0,
                     help='ritardo fra scatto e marca temporale del fotogramma [s]')
+    ap.add_argument('--ruota', type=int, default=0, choices=(0, 90, -90),
+                    help='webcam montata girata (in verticale): fotogrammi ruotati di 90 gradi '
+                         '(antiorario) o -90 (orario) prima di usarli; --cam_hfov e\' allora il campo '
+                         'orizzontale DOPO la rotazione (TOALLIN 2K in verticale: 53.8)')
     ap.add_argument('--lidar_offset', default=None,
                     help='x,y,z del lidar dal punto di riferimento [m] (di serie 0,0,0.25 del modello)')
     ap.add_argument('--ritaglio', default=None,

@@ -1169,7 +1169,7 @@ MARGINE_SPAZIO = 0.5    # m fra recinto della missione e bordo dello spazio libe
 MARGINE_DECOLLO = 1.0   # m fra decollo e bordo del recinto (come prepara_reale.py)
 LATO_MIN = 2.5          # m, lato minimo del recinto (come prepara_reale.py)
 # Proposte della prima volta: i valori di serie di run_reale_exploration.sh. Vanno misurati.
-MISURE_SERIE = {'partenza_z': 0.2, 'lidar_pos': '0,0,0.1', 'camera_pos': '0.1,0,0.05',
+MISURE_SERIE = {'partenza_z': 0.2, 'lidar_pos': '0.16,0,0.02', 'camera_pos': '0.16,0,-0.05',
                 'camera_giu': 0.0, 'camera_hfov': 50.0}
 
 

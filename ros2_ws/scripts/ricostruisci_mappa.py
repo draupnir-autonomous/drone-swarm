@@ -91,6 +91,10 @@ def superficie(punti, direzioni, depth, taglio, max_triangoli):
 # zona dove le pale possono passare e' sempre la stessa: la proiezione dei due dischi
 # delle eliche (raggio 0.13 m, a 0.044 e 0.06 m), ~20% dell'immagine. Quei pixel non
 # colorano: il pavimento li' attorno lo vedono comunque altri fotogrammi.
+# Dal 1 dicembre 2026 la maschera si calcola dalla posa della telecamera salvata con le foto
+# (pose.json, scritta da registra_mappa.py dal modello): con la webcam sotto il lidar, davanti e
+# sotto il piano delle eliche, le pale escono dall'inquadratura e la maschera resta vuota. Questi
+# due valori servono solo per le registrazioni senza posa della telecamera.
 ELICHE_CAM_T = np.array([0.10, 0.0, 0.12])
 ELICHE_CAM_PITCH = 0.15
 ELICHE_MOZZI = ((0.174, 0.174), (0.174, -0.174))   # solo le anteriori: le altre stanno dietro
@@ -98,10 +102,11 @@ ELICHE_RAGGIO = 0.13
 ELICHE_QUOTE = (0.044, 0.06)
 
 
-def maschera_eliche(w, h, fx, fy, cx, cy):
-    """Pixel (h x w, True) in cui possono comparire le pale delle eliche anteriori."""
+def maschera_eliche(w, h, fx, fy, cx, cy, cam_t=ELICHE_CAM_T, cam_pitch=ELICHE_CAM_PITCH):
+    """Pixel (h x w, True) in cui possono comparire le pale delle eliche anteriori, viste dalla
+    telecamera in cam_t (terna del corpo) inclinata di cam_pitch [rad] verso il basso."""
     from PIL import Image, ImageDraw
-    a = ELICHE_CAM_PITCH
+    a = cam_pitch
     r = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
     img = Image.new('L', (int(w), int(h)), 0)
     disegno = ImageDraw.Draw(img)
@@ -110,7 +115,7 @@ def maschera_eliche(w, h, fx, fy, cx, cy):
             punti = []
             for th in np.linspace(0, 2 * np.pi, 360):
                 p = np.array([mx + ELICHE_RAGGIO * np.cos(th), my + ELICHE_RAGGIO * np.sin(th), z])
-                pc = r.T @ (p - ELICHE_CAM_T)
+                pc = r.T @ (p - cam_t)
                 if pc[0] < 0.02:
                     continue
                 punti.append((cx - fx * pc[1] / pc[0], cy - fy * pc[2] / pc[0]))
@@ -188,7 +193,9 @@ def colora(mesh, cartella, max_dist, max_fotogrammi, eliche=True, correzioni=Non
         if eliche:
             chiave = (f['w'], f['h'], f['fx'], f['fy'], f['cx'], f['cy'])
             if chiave not in maschere:
-                maschere[chiave] = maschera_eliche(*chiave)
+                maschere[chiave] = maschera_eliche(*chiave, **(
+                    {'cam_t': np.array(tele['cam_pos']), 'cam_pitch': np.radians(tele['cam_giu_gradi'])}
+                    if tele and 'cam_pos' in tele else {}))
             ok = np.nonzero(dentro)[0]
             dentro[ok] = ~maschere[chiave][w[ok].astype(int), u[ok].astype(int)]
         idx = np.nonzero(dentro)[0]

@@ -18,6 +18,7 @@
  * so that plan_env's own internal /map_ros/cloud + /odom_world sync (both
  * now wall-clock-stamped) lines up correctly downstream.
  */
+#include <c2x_px4_bridge/montaggio_lidar.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
@@ -76,6 +77,15 @@ public:
           offset.size());
       lidar_offset_body_ = Eigen::Vector3d(0.0, 0.0, 0.25);
     }
+    // Rotazione del sensore sul corpo (30 novembre 2026: Mid-360 inclinato di 45 gradi, vedi
+    // montaggio_lidar.hpp). Serve solo col GPS, dove la posa e' quella del corpo; senza GPS la
+    // posa di FAST-LIO e' gia' quella del sensore.
+    lidar_rot_body_ = c2x::rotazioneDaGradi(this->declare_parameter<std::vector<double>>(
+        "lidar_rot_body", std::vector<double>{ 0.0, 0.0, 0.0 }));
+    // Campo verticale del sensore, nella SUA terna (Mid-360: -7..+52 gradi). Lo usano il recinto
+    // virtuale e la diagnostica aperto/chiuso (EnvSense). Erano recinto_virtuale_fov_giu/su.
+    lidar_fov_giu_ = this->declare_parameter<double>("lidar_fov_giu", -7.0) * M_PI / 180.0;
+    lidar_fov_su_ = this->declare_parameter<double>("lidar_fov_su", 52.0) * M_PI / 180.0;
 
     // Self-hit rejection. The mid360's wide vertical FOV sees the vehicle's own
     // arms and legs: the nearest returns in a real cloud from this model sit at
@@ -113,14 +123,12 @@ public:
     // e fuori dalla mappa, sdf_map lo tronca e libera lo spazio lungo il raggio SENZA segnare
     // un ostacolo (inputPointCloud, tmp_flag 0). Direzioni in terna MONDO (celle di
     // recinto_virtuale_passo gradi), cosi' non scorrono col giro iniziale; una cella conta solo
-    // se e' dentro il campo verticale del sensore (recinto_virtuale_fov_giu/su, in terna corpo)
+    // se e' dentro il campo verticale del sensore (lidar_fov_giu/su, nella terna del sensore)
     // da altrettante scansioni. La mappa 3D (cloud_mappa3d) e il filtro di sicurezza del ponte
     // dei comandi (che legge lidar/points) restano sui soli punti veri.
     recinto_virtuale_ = this->declare_parameter<bool>("recinto_virtuale", false);
     rv_scansioni_ = this->declare_parameter<int>("recinto_virtuale_scansioni", 5);
     rv_distanza_ = this->declare_parameter<double>("recinto_virtuale_distanza", 60.0);
-    rv_fov_giu_ = this->declare_parameter<double>("recinto_virtuale_fov_giu", -7.0) * M_PI / 180.0;
-    rv_fov_su_ = this->declare_parameter<double>("recinto_virtuale_fov_su", 52.0) * M_PI / 180.0;
     const double passo = this->declare_parameter<double>("recinto_virtuale_passo", 2.0);
     if (recinto_virtuale_) preparaRecinto(passo);
 
@@ -234,7 +242,7 @@ private:
     RCLCPP_WARN(this->get_logger(),
         "[RecintoVirtuale] attivo: celle di %.1f gradi, %d scansioni senza ritorni, campo "
         "verticale del sensore %.0f/%.0f gradi, punti virtuali a %.0f m",
-        passo_gradi, rv_scansioni_, rv_fov_giu_ * 180.0 / M_PI, rv_fov_su_ * 180.0 / M_PI,
+        passo_gradi, rv_scansioni_, lidar_fov_giu_ * 180.0 / M_PI, lidar_fov_su_ * 180.0 / M_PI,
         rv_distanza_);
   }
 
@@ -259,7 +267,7 @@ private:
     const Eigen::Quaterniond qi = q.conjugate();
     // Una cella di margine dai bordi del campo verticale: le celle a cavallo del bordo sono
     // viste solo in parte e risulterebbero vuote anche davanti a un ostacolo.
-    const double giu = rv_fov_giu_ + rv_passo_el_, su = rv_fov_su_ - rv_passo_el_;
+    const double giu = lidar_fov_giu_ + rv_passo_el_, su = lidar_fov_su_ - rv_passo_el_;
     for (size_t k = 0; k < rv_dir_.size(); ++k) {
       const Eigen::Vector3d v = qi * rv_dir_[k];
       const double el = std::atan2(v.z(), std::hypot(v.x(), v.y()));
@@ -328,10 +336,11 @@ private:
       eta_media_ = (eta_media_ < 0.0) ? eta : 0.95 * eta_media_ + 0.05 * eta;
       interpola(this->now() - rclcpp::Duration::from_seconds(eta), t, q);
     }
-    // Sensor origin in world = body origin + R_body * mount offset. The sensor
-    // shares the body's orientation (the model's <pose> has zero rotation), so
-    // only the translation needs correcting.
+    // Sensor origin in world = body origin + R_body * mount offset; sensor
+    // orientation = body orientation * mount rotation (identity until the
+    // Mid-360 was tilted, 30 November 2026).
     t += q * lidar_offset_body_;
+    q = (q * lidar_rot_body_).normalized();
     trasformaEPubblica(cloud_msg, t, q);
   }
 
@@ -490,15 +499,24 @@ private:
     // e' osservabile o restera' ignoto per sempre.
     // Un punto non finito non ha coordinate, quindi la direzione si ricava
     // dall'INDICE: la nuvola di gz e' organizzata (larghezza x altezza =
-    // raggi orizzontali x verticali) e la riga codifica l'elevazione.
+    // raggi orizzontali x verticali), la riga codifica l'elevazione e la colonna
+    // l'azimut NELLA TERNA DEL SENSORE. Dal 30 novembre 2026 il sensore e'
+    // inclinato: "verso l'alto" si decide sull'elevazione del raggio nel MONDO,
+    // portandolo con l'orientamento del sensore (q).
     if (cloud_in.height > 1) {
       const int rows = static_cast<int>(cloud_in.height);
       const int cols = static_cast<int>(cloud_in.width);
       int up_tot = 0, up_ok = 0, mid_tot = 0, mid_ok = 0, dn_tot = 0, dn_ok = 0;
+      const double kGradi = 180.0 / M_PI;
       for (int r = 0; r < rows; ++r) {
-        // Elevazione del fascio r, dagli angoli del sensore (+-50 gradi).
-        const double elev = -50.0 + 100.0 * double(r) / double(rows - 1);
+        const double el_s = lidar_fov_giu_ + (lidar_fov_su_ - lidar_fov_giu_) * double(r) /
+                                                 double(std::max(1, rows - 1));
         for (int c = 0; c < cols; ++c) {
+          const double az_s = -M_PI + 2.0 * M_PI * double(c) / double(cols);
+          const Eigen::Vector3d d = q * Eigen::Vector3d(std::cos(el_s) * std::cos(az_s),
+                                                        std::cos(el_s) * std::sin(az_s),
+                                                        std::sin(el_s));
+          const double elev = std::asin(std::clamp(d.z(), -1.0, 1.0)) * kGradi;
           const auto& p = cloud_in.points[size_t(r) * cols + c];
           const bool ok = std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
           if (elev > 30.0) { ++up_tot; up_ok += ok; }
@@ -618,7 +636,9 @@ private:
   // Recinto virtuale (vedi il costruttore).
   bool recinto_virtuale_ = false;
   int rv_scansioni_ = 5;
-  double rv_distanza_ = 60.0, rv_fov_giu_ = 0.0, rv_fov_su_ = 0.0;
+  double rv_distanza_ = 60.0;
+  double lidar_fov_giu_ = 0.0, lidar_fov_su_ = 0.0;
+  Eigen::Quaterniond lidar_rot_body_ = Eigen::Quaterniond::Identity();
   int rv_naz_ = 0, rv_nel_ = 0;
   double rv_passo_az_ = 0.0, rv_passo_el_ = 0.0;
   int rv_scansione_ = 0;

@@ -5,8 +5,24 @@
       <uri>x500</uri>
     </include>
 
+    <!-- LIDAR INCLINATO DI 45 GRADI IN AVANTI (30 novembre 2026, PIANO_EPIC_RL.md): beccheggio
+         +0.785 rad = muso del sensore verso il basso. Col campo del Mid-360 (-7..+52 gradi
+         attorno al suo asse) davanti vede da 52 gradi sotto l'orizzonte a 7 sopra (pavimento
+         e ostacoli bassi, prima nella zona cieca), dietro guarda in alto fino al soffitto. Come
+         EPIC (Mid-360 a 40 gradi). La IMU e' dentro questo link e si inclina con lui, come
+         quella interna del Mid-360 vero. Il lancio (drone_bringup/esplorazione.launch.py) legge
+         QUESTA posa e la passa a FAST-LIO (mapping.rot_iniziale) e ai ponti (lidar_offset_body,
+         lidar_rot_body): si cambia solo qui.
+         POSIZIONE (1 dicembre 2026): DAVANTI, all'altezza del drone, come sul drone vero, non piu'
+         su un'asta 25 cm sopra il centro. Misure dell'utente col Mid-360 in piano: centro della
+         cupola 16 cm davanti al Pixhawk, cima della cupola 3 cm sopra; il Mid-360 e' alto 6 cm,
+         quindi il suo centro sta all'altezza del Pixhawk e il centro ottico (origine della nuvola)
+         ~1.1 cm sotto la cima. Inclinato di 45 gradi attorno al proprio centro, il centro ottico
+         va a ~(0.17, 0, 0.01): da rimisurare a supporto montato. Eliche, bracci e pattini cadono
+         nel campo ma entro 0.5 m, dove ponte nuvole (min_range) e FAST-LIO (blind) scartano i
+         punti. -->
     <link name="lidar_sensor_link">
-      <pose relative_to="base_link">0 0 0.25 0 0 0</pose>
+      <pose relative_to="base_link">0.17 0 0.01 0 0.7853981633974483 0</pose>
       <inertial>
         <mass>0.08</mass>
         <inertia>
@@ -71,7 +87,7 @@
              contains the spawned model name (PX4 names instance i
              "x500_mid360_<i>"), i.e.
              /world/<world>/model/x500_mid360_<i>/link/lidar_sensor_link/sensor/mid360/scan/points
-             which is unique per vehicle. exploration_manager's launch file
+             which is unique per vehicle. drone_bringup's launch file
              bridges that into each drone's own <ns>/lidar/points. -->
         <update_rate>10</update_rate>
         <always_on>1</always_on>
@@ -97,17 +113,14 @@
             <vertical>
               <samples>64</samples>
               <resolution>1</resolution>
-              <!-- Symmetric +/-50deg (100deg total span), 64 samples =
-                   1.56deg/sample (was 48 = 2.08deg). Kept in sync with
-                   perception_utils.lidar_top_angle/lidar_bottom_angle in
-                   exploration_manager's config yaml - those describe the
-                   *algorithm's* internal model of this same sensor for
-                   viewpoint/frontier visibility scoring, and drift between
-                   the two causes the exploration FSM to misjudge which
-                   viewpoints are informative (this has broken exploration
-                   before - keep both edited together). -->
-              <min_angle>-0.8726646259971648</min_angle>
-              <max_angle>0.8726646259971648</max_angle>
+              <!-- Campo verticale del Mid-360 VERO: da -7 a +52 gradi (misurato sul drone il
+                   19 ottobre 2026: -7.2..+52.7), 64 campioni = 0.94 gradi. Fino al 30 novembre
+                   era simmetrico +-50 (100 gradi): col sensore dritto serviva a vedere il
+                   pavimento, che il vero non vede; inclinato a 45 gradi il pavimento davanti lo
+                   vede col suo campo vero. Il ponte nuvole lo conosce (lidar_fov_giu/su nel
+                   lancio) e lo usa per recinto virtuale e diagnostica aperto/chiuso. -->
+              <min_angle>-0.12217304763960307</min_angle>
+              <max_angle>0.9075712110370514</max_angle>
             </vertical>
           </scan>
           <range>
@@ -133,15 +146,18 @@
          a posteriori una ricostruzione 3D densa (LingBot-Map e simili). Non
          entra in nessun anello di controllo o di pianificazione: l'esplorazione
          continua a lavorare esclusivamente sul lidar.
-         Montata sopra il corpo e inclinata leggermente in basso (-0.15 rad,
+         Montata SUBITO SOTTO IL LIDAR come sul drone vero (1 dicembre 2026:
+         0.16 m davanti, 0.05 m sotto il Pixhawk, stimati: il lidar in piano ha
+         il fondo 3 cm sotto) e inclinata leggermente in basso (-0.15 rad,
          ~8.6 gradi) perche' volando a 1 m di quota l'orizzonte occupa meta'
          inquadratura e il pavimento vicino serve alla ricostruzione.
+         scripts/registra_mappa.py legge posa e campo da qui.
          Risoluzione e frequenza tenute basse di proposito: ogni fotogramma e'
          un rendering in piu' per Gazebo, che gia' fatica con tre droni su
          questa macchina. 640x480 a 15 Hz e' sopra i 518x378 usati dal modello
          di ricostruzione, quindi non e' il collo di bottiglia della qualita'. -->
     <link name="camera_link">
-      <pose relative_to="base_link">0.10 0 0.12 0 0.15 0</pose>
+      <pose relative_to="base_link">0.16 0 -0.05 0 0.15 0</pose>
       <inertial>
         <mass>0.02</mass>
         <inertia>
@@ -165,11 +181,21 @@
         <update_rate>5</update_rate>
         <always_on>0</always_on>
         <visualize>false</visualize>
+        <!-- TOALLIN 2K QHD "Hello-Pro F" (10 dicembre 2026: la webcam che montera' l'utente):
+             2560x1440 a 30 fps, obiettivo da 92 gradi. Per le webcam il campo dichiarato e'
+             quello diagonale: in 16:9 sono 84.1 gradi in un verso (1.4685 rad) e 53.8 nell'altro.
+             MONTATA GIRATA DI 90 GRADI (in verticale): immagine 1440x2560, 53.8 gradi in
+             orizzontale (0.9395 rad) e 84.1 in verticale. Dritta (2560x1440, 1.4685) le cime dei
+             muri e il pavimento negli angoli stretti restavano senza foto (run 1545, 1552). Fino
+             al 10 dicembre: 90 gradi a 640x480 (4:3, 73.7 in verticale). Niente distorsione:
+             quella vera dell'obiettivo grandangolare va tolta calibrando la webcam prima di
+             colorare. Lo strato foto del pianificatore e la mappa realistica leggono campo e
+             immagine da qui (esplorazione.launch.py, registra_mappa.py). -->
         <camera>
-          <horizontal_fov>1.5708</horizontal_fov>
+          <horizontal_fov>0.9395</horizontal_fov>
           <image>
-            <width>640</width>
-            <height>480</height>
+            <width>1440</width>
+            <height>2560</height>
             <format>R8G8B8</format>
           </image>
           <clip>

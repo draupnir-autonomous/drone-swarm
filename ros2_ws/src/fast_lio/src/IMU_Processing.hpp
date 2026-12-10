@@ -57,6 +57,18 @@ class ImuProcess
   V3D cov_bias_gyr;
   V3D cov_bias_acc;
   double first_lidar_time;
+  // Orientamento della terna del mondo rispetto alla IMU all'avvio (vedi IMU_init):
+  // mapping.rot_iniziale (montaggio noto) oppure mapping.allinea_gravita (gravita' misurata).
+  bool allinea_gravita = false;
+  bool usa_rot_iniziale = false;
+  M3D rot_iniziale = Eye3d;
+  // Varianze iniziali di assetto e deriva dell'accelerometro (vedi IMU_init). Di serie quelle di
+  // FAST-LIO (1 rad^2 e 1e-3 (m/s^2)^2).
+  double cov_iniziale_rot = 1.0, cov_iniziale_ba = 0.001;
+  // Medie di accelerometro e giroscopio dell'inizializzazione (unita' grezze del sensore): dicono
+  // a laserMapping quando il drone comincia a muoversi (mapping.fermo_fino_al_moto).
+  V3D accMedia() const { return mean_acc; }
+  V3D gyrMedia() const { return mean_gyr; }
 
  private:
   void IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 12, input_ikfom> &kf_state, int &N);
@@ -193,6 +205,42 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
   init_state.grav = S2(- mean_acc / mean_acc.norm() * G_m_s2);
   
   //state_inout.rot = Eye3d; // Exp(mean_acc.cross(V3D(0, 0, -1 / scale_gravity)));
+  // TERNA DEL MONDO CON IL LIDAR INCLINATO (progetto drone, 30 novembre 2026). Di serie la
+  // terna del mondo e' quella della IMU all'avvio (rot = identita') e la gravita' vi si stima
+  // dall'accelerometro. Col Mid-360 inclinato di 45 gradi la IMU, che e' dentro il lidar, e'
+  // inclinata con lui: mappa e pose uscirebbero ruotate di 45 gradi, e i ponti verso PX4 e
+  // verso il pianificatore vogliono z in alto. Due modi:
+  //
+  // mapping.rot_iniziale [rollio, beccheggio, imbardata in gradi] = montaggio della IMU sul
+  // corpo. La terna del mondo e' quella del CORPO all'avvio: e' la regola di prima (la IMU era
+  // in piano) estesa a un montaggio qualsiasi, ed e' esatta se il drone parte in piano, come
+  // in simulazione. La gravita' resta quella misurata, portata nella terna del mondo.
+  //
+  // mapping.allinea_gravita: la posa iniziale e' la rotazione MINIMA che porta il "su" misurato
+  // dall'accelerometro sull'asse z (nessuna imbardata aggiunta). Non dipende dal terreno in
+  // piano, ma eredita l'errore di deriva dell'accelerometro: con la IMU simulata (0.05 m/s2 di
+  // deriva) il mondo esce inclinato di ~0.3 gradi, come gia' misurato con FAST-LIVO2 (ottobre
+  // 2026). Con rollio E beccheggio insieme comparirebbe anche un piccolo scarto d'imbardata.
+  if (usa_rot_iniziale)
+  {
+    // Drone in piano all'avvio: la gravita' vera nel mondo e' nota, (0, 0, -g), e cio' che
+    // l'accelerometro misura in piu' e' la sua DERIVA, che va nello stato (ba) e non nella
+    // direzione della gravita'. Prima la deriva finiva nella gravita' (inclinata di 0.3-0.5
+    // gradi con la IMU simulata, 0.05 m/s2 per asse con segno a caso a ogni avvio): da fermi i
+    // conti tornano, ma appena il drone imbarda la deriva gira col sensore e la gravita' no, e
+    // il filtro pagava il disaccordo inclinando la stima (30 novembre 2026, lidar a 45 gradi:
+    // 0.03, 0.07 e 0.31 gradi di beccheggio a terra in tre prove). Unita' di FAST-LIO:
+    // accelerazioni riscalate di G / |mean_acc|.
+    init_state.rot = SO3(Eigen::Quaterniond(rot_iniziale));
+    init_state.grav = S2(V3D(0, 0, -G_m_s2));
+    init_state.ba = mean_acc / mean_acc.norm() * G_m_s2 - rot_iniziale.transpose() * V3D(0, 0, G_m_s2);
+  }
+  else if (allinea_gravita)
+  {
+    const Eigen::Quaterniond q0 = Eigen::Quaterniond::FromTwoVectors(mean_acc.normalized(), V3D(0, 0, 1));
+    init_state.rot = SO3(q0);
+    init_state.grav = S2(V3D(0, 0, -G_m_s2));
+  }
   init_state.bg  = mean_gyr;
   init_state.offset_T_L_I = Lidar_T_wrt_IMU;
   init_state.offset_R_L_I = Lidar_R_wrt_IMU;
@@ -203,7 +251,14 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
   init_P(6,6) = init_P(7,7) = init_P(8,8) = 0.00001;
   init_P(9,9) = init_P(10,10) = init_P(11,11) = 0.00001;
   init_P(15,15) = init_P(16,16) = init_P(17,17) = 0.0001;
-  init_P(18,18) = init_P(19,19) = init_P(20,20) = 0.001;
+  init_P(18,18) = init_P(19,19) = init_P(20,20) = cov_iniziale_ba;
+  // ASSETTO INIZIALE NOTO (progetto drone, 2 dicembre 2026). Di serie FAST-LIO parte con varianza
+  // 1 rad^2 sull'assetto: le prime scansioni, dalla terra e nella salita del decollo (poca mappa,
+  // quasi solo pavimento), possono inclinare la stima a piacere, e l'inclinazione poi resta
+  // (0.3-0.8 gradi in volo, quota alla deriva). Con rot_iniziale l'assetto all'avvio e' noto per
+  // costruzione (terna del mondo = corpo in piano) e la deriva dell'accelerometro e' misurata da
+  // fermo: mapping.cov_iniziale_rot e cov_iniziale_ba piccole li tengono.
+  init_P(3,3) = init_P(4,4) = init_P(5,5) = cov_iniziale_rot;
   init_P(21,21) = init_P(22,22) = 0.00001; 
   kf_state.change_P(init_P);
   last_imu_ = meas.imu.back();
@@ -362,6 +417,12 @@ void ImuProcess::Process(const MeasureGroup &meas,  esekfom::esekf<state_ikfom, 
       cov_acc = cov_acc_scale;
       cov_gyr = cov_gyr_scale;
       std::cout << "IMU Initial Done" << std::endl;
+      // Diagnostica (30 novembre 2026): gravita' e deriva dell'accelerometro con cui parte il
+      // filtro, in terna IMU (vedi IMU_init).
+      printf("[FAST-LIO] avvio: gravita' (%.3f, %.3f, %.3f), deriva accelerometro (%.3f, %.3f, %.3f) m/s2\n",
+             imu_state.grav[0], imu_state.grav[1], imu_state.grav[2],
+             imu_state.ba[0], imu_state.ba[1], imu_state.ba[2]);
+      fflush(stdout);
       // ROS_INFO("IMU Initial Done: Gravity: %.4f %.4f %.4f %.4f; state.bias_g: %.4f %.4f %.4f; acc covarience: %.8f %.8f %.8f; gry covarience: %.8f %.8f %.8f",\
       //          imu_state.grav[0], imu_state.grav[1], imu_state.grav[2], mean_acc.norm(), cov_bias_gyr[0], cov_bias_gyr[1], cov_bias_gyr[2], cov_acc[0], cov_acc[1], cov_acc[2], cov_gyr[0], cov_gyr[1], cov_gyr[2]);
       fout_imu.open(DEBUG_FILE_DIR("imu.txt"),ios::out);

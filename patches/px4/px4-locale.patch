@@ -1,5 +1,5 @@
 diff --git a/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt b/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
-index 4cf4341..23aa10a 100644
+index 4cf43413f6..23aa10a7fb 100644
 --- a/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
 +++ b/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
 @@ -120,4 +120,5 @@ px4_add_romfs_files(
@@ -9,7 +9,7 @@ index 4cf4341..23aa10a 100644
 +	22000_gz_x500_mid360
  )
 diff --git a/src/modules/simulation/gz_bridge/server.config b/src/modules/simulation/gz_bridge/server.config
-index 0001356..a81c084 100644
+index 0001356a3a..a81c084b37 100644
 --- a/src/modules/simulation/gz_bridge/server.config
 +++ b/src/modules/simulation/gz_bridge/server.config
 @@ -14,7 +14,13 @@
@@ -29,10 +29,10 @@ index 0001356..a81c084 100644
  </server_config>
 diff --git a/ROMFS/px4fmu_common/init.d-posix/airframes/22000_gz_x500_mid360 b/ROMFS/px4fmu_common/init.d-posix/airframes/22000_gz_x500_mid360
 new file mode 100644
-index 0000000..2d6c597
+index 0000000000..02007c83ee
 --- /dev/null
 +++ b/ROMFS/px4fmu_common/init.d-posix/airframes/22000_gz_x500_mid360
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,317 @@
 +#!/bin/sh
 +#
 +# @name Gazebo x500 with Mid-360-like 3D LiDAR (C2-Explorer)
@@ -287,7 +287,12 @@ index 0000000..2d6c597
 +    # toccava 1.8 veri, puntando una parete (tutti i quasi-contatti misurati
 +    # nascono cosi', vedi enable_brake_governor nel ponte dei comandi). 1.2 resta
 +    # sopra il piano e taglia il recupero in eccesso.
-+    param set MPC_XY_VEL_MAX 1.2
++    #
++    # PROFILO VELOCE (3 dicembre 2026, SOLO SIMULAZIONE): run_multi_exploration.sh con VEL_MAX
++    # oltre 1 m/s esporta PX4_VEL_MAX (1.2 x VEL_MAX) e PX4_TILT_MAX (30), per le prove verso la
++    # missione da un minuto: sotto la traiettoria il tetto di PX4 lascia il drone indietro e gli
++    # fa tagliare le curve (gli urti del 2 dicembre in cubicle_office). Senza, i valori di sempre.
++    param set MPC_XY_VEL_MAX ${PX4_VEL_MAX:-1.2}
 +    # GUADAGNO DELL'ANELLO DI VELOCITA' ORIZZONTALE 1.8 (PX4) -> 2.5.
 +    #
 +    # Con 1.8 il controllore frenava in modo esponenziale con costante ~0.55 s
@@ -312,8 +317,8 @@ index 0000000..2d6c597
 +    # L'inclinazione e' l'altro modo in cui l'errore fantasma fa cadere il
 +    # drone: inclinandosi per accelerare perde la componente verticale della
 +    # spinta. A 45 gradi (valore di serie) ne perde il 30%. A 20 il 6%, e resta
-+    # comunque un'autorita' abbondante per 1.5 m/s.
-+    param set MPC_TILTMAX_AIR 20
++    # comunque un'autorita' abbondante per 1.5 m/s. PX4_TILT_MAX lo cambia (profilo veloce).
++    param set MPC_TILTMAX_AIR ${PX4_TILT_MAX:-20}
 +fi
 +
 +# COLLAUDO (scripts/collaudo, ottobre 2026): con PX4_COLLAUDO=1 (lo esporta

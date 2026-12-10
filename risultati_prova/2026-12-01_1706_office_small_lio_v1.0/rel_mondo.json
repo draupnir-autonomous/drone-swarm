@@ -1,0 +1,23 @@
+{
+ "nome": "office_small",
+ "origine": "/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/office_small.sdf",
+ "droni": 1,
+ "tarato": false,
+ "zona": [
+  -8.36,
+  -8.89,
+  9.04,
+  8.51
+ ],
+ "quota_zona": 2.2,
+ "aperto": false,
+ "raggi_in_fuga": 0.0,
+ "recinto": false,
+ "soffitto": false,
+ "partenze": [
+  "4.500,3.000,0.227,0,0,0.0000"
+ ],
+ "avvisi": [],
+ "sdf": "/tmp/c2x_run_multi/mondo/office_small.sdf",
+ "config": "/tmp/c2x_run_multi/mondo/config.yaml"
+}

@@ -1,8 +1,16 @@
 #!/bin/bash
-# Orchestrates the multi-UAV C2-Explorer stack:
-#   N x PX4 SITL (sharing one Gazebo world) -> Micro XRCE-DDS Agent ->
-#   multi_drone_exploration.launch.py (per-drone bridges + exploration stack +
-#   the swarm relay) -> trigger -> wait -> save each drone's map -> render.
+# Missione di esplorazione in simulazione, con N droni:
+#   N x PX4 SITL (un solo mondo Gazebo) -> agente Micro XRCE-DDS ->
+#   drone_bringup/esplorazione.launch.py (ponti, FAST-LIO, pianificatore per drone)
+#   -> via -> attesa -> mappe salvate -> mappa 3D colorata.
+#
+# PIANIFICATORE: dal 30 novembre 2026 C2-Explorer e' tolto (tag git c2x-explorer-finale); il
+# nuovo e' EPIC (pacchetto esploratore, PIANIFICATORE=epic, fase 2 di PIANO_EPIC_RL.md). Di
+# serie vola ancora il VOLO DI PROVA (PIANIFICATORE=volo_prova: due quadrati e un giro su se stessi, vedi
+# drone_bringup/scripts/volo_prova.py), con lo stesso contratto: run, mappa 3D e archivio
+# funzionano come in una missione. PIANIFICATORE=nessuno: decollo, giro e hovering, e lo
+# script si ferma all'attesa di prontezza. Il quadrato (VOLO_PROVA_LATO, di serie 3 m, e
+# VOLO_PROVA_VERSO, +1 a sinistra della prua) deve stare nello spazio libero: empty_room va bene.
 #
 # Usage: ./run_multi_exploration.sh [mondo] [drone_num]
 #   mondo:     QUALSIASI mondo Gazebo: il nome di uno dei mondi del progetto
@@ -30,10 +38,7 @@ ODOM_SOURCE="${ODOM_SOURCE:-px4}"
 # l'autopilota si regge sulla visione esterna. Si puo' forzare separatamente per
 # provare le due cose in isolamento (PX4_GPS_DENIED=0 tiene il GPS acceso pur
 # usando FAST-LIO per l'esplorazione).
-# ODOM_SOURCE=livo: come lio, ma con FAST-LIVO2 (lidar + IMU + telecamera) al posto di
-# FAST-LIO (ottobre 2026, prova); la telecamera arriva in ROS da registra_mappa.py, quindi
-# servono MAPPA_REALISTICA=1 e FOTO=1 (i valori di serie).
-if [ "$ODOM_SOURCE" = "lio" ] || [ "$ODOM_SOURCE" = "livo" ]; then
+if [ "$ODOM_SOURCE" = "lio" ]; then
   PX4_GPS_DENIED="${PX4_GPS_DENIED:-1}"
 else
   PX4_GPS_DENIED="${PX4_GPS_DENIED:-0}"
@@ -80,23 +85,18 @@ MAPPA_REALISTICA="${MAPPA_REALISTICA:-1}"
 SOLO_STIMA="${SOLO_STIMA:-0}"
 if [ "$SOLO_STIMA" = "1" ]; then
   MAPPA_REALISTICA=0
-  if [ "$ODOM_SOURCE" != "lio" ] && [ "$ODOM_SOURCE" != "livo" ]; then
-    echo "SOLO_STIMA=1 serve con ODOM_SOURCE=lio (o livo)."; exit 1
+  if [ "$ODOM_SOURCE" != "lio" ]; then
+    echo "SOLO_STIMA=1 serve con ODOM_SOURCE=lio."; exit 1
   fi
 fi
 # Telecamera per colorare la mappa 3D: di serie SI' (richiesta, 17 ottobre 2026),
 # ma solo per questo. registra_mappa.py tiene un fotogramma chiave ogni 0.3 m o 10
 # gradi in /tmp/c2x_run_multi/mappa_realistica_drone<N>/fotogrammi, che
 # ricostruisci_mappa.py usa per colorare la superficie: sono file di lavoro, non
-# si archiviano in risultati_prova/ e la run successiva li sovrascrive. Nessuna
-# fase fotografica (FASE_FOTO), nessuna imbardata verso le foto (IMBARDATA_FOTO),
-# nessun video (lo streaming di PX4, GstCameraSystem, e' tolto da server.config).
+# si archiviano in risultati_prova/ e la run successiva li sovrascrive. Nessun video
+# (lo streaming di PX4, GstCameraSystem, e' tolto da server.config).
 # FOTO=0 = mappa 3D grigia, telecamera mai resa da Gazebo.
 FOTO="${FOTO:-1}"
-if [ "$ODOM_SOURCE" = "livo" ] && { [ "$MAPPA_REALISTICA" != "1" ] || [ "$FOTO" != "1" ]; }; then
-  echo "ODOM_SOURCE=livo usa la telecamera portata in ROS da registra_mappa.py: servono MAPPA_REALISTICA=1 e FOTO=1."
-  exit 1
-fi
 # Giro di 360 gradi a quota di decollo prima del via, in rad/s (0 = nessun
 # giro): vedi initial_spin_rate in position_command_bridge.
 GIRO_INIZIALE="${GIRO_INIZIALE:-0.5}"
@@ -114,35 +114,23 @@ MOSTRA_MAPPA="${MOSTRA_MAPPA:-1}"
 # 1.2 -> 74-82 s, margine 0.40-0.70 m. 1.0 su richiesta (5 ottobre 2026), misurata
 # nelle campagne V29-V30: 8/8 run pulite fra office_small e cubicle_office.
 VEL_MAX="${VEL_MAX:-1.0}"
-# Fase fotografica dopo l'esplorazione: 1 = il drone, finite le frontiere, va a
-# fotografare le zone della mappa 3D rimaste grigie prima di rientrare (fino a
-# 300 s; su cubicle_office mappa fotografata 97.6-99.0% con la fase, V30).
-# 0 (di serie) = solo esplorazione e rientro.
-FASE_FOTO="${FASE_FOTO:-0}"
-# Imbardata da foto in esplorazione: 1 = la telecamera si gira verso le superfici
-# non ancora fotografate (~2400 gradi/min di rotazione contro ~900); 0 (di serie)
-# = guarda nella direzione di marcia. Con la fase di visita (il drone passa
-# ovunque) la telecamera in avanti fotografa gia' la mappa 3D: su cubicle_office
-# grigio 1.6-2.7% senza contro 5.6% con, e la visita finisce prima (V33).
-IMBARDATA_FOTO="${IMBARDATA_FOTO:-0}"
-# Fase di visita dopo l'esplorazione: 1 (di serie) = il drone passa in tutto lo
-# spazio percorribile, anche nei corridoi ciechi che il lidar "chiude" da lontano
-# (cubicle_office: 99.5-99.9% visitato, missione ~9 min, V35); 0 = solo
-# esplorazione (79-86% visitato, ~5.5 min, V31).
-VISITA="${VISITA:-1}"
+# PROFILO VELOCE (3 dicembre 2026): con VEL_MAX oltre 1 m/s salgono anche i tetti di PX4 (airframe
+# 22000: 1.2 m/s e 20 gradi senza GPS), altrimenti PX4 resta indietro alla traiettoria e taglia le
+# curve. Il ponte dei comandi e EPIC scalano i loro limiti dagli stessi valori (lancio). Solo
+# simulazione: il drone vero ha i suoi profili (run_reale_exploration.sh).
+if awk "BEGIN{exit !($VEL_MAX > 1.0)}"; then
+  export PX4_VEL_MAX="${PX4_VEL_MAX:-$(awk "BEGIN{printf \"%.2f\", 1.2 * $VEL_MAX}")}"
+  export PX4_TILT_MAX="${PX4_TILT_MAX:-30}"
+fi
+PIANIFICATORE="${PIANIFICATORE:-volo_prova}"
 # TEMPO SIMULATO per tutto lo stack (sciame, ottobre 2026): vedi tempo_sim nel launch.
 # Con tre droni il Jetson tiene la simulazione sotto RTF 0.4 e lo stack a orologio di
 # parete correva 2-3 volte piu' veloce della fisica. 0 = comportamento di prima (solo
 # FAST-LIO a tempo simulato). Tutti i tempi di missione delle pagelle sono comunque
 # tempi SIMULATI (registro di volo di PX4), cioe' quelli che avrebbe il volo vero.
 TEMPO_SIM="${TEMPO_SIM:-1}"
-# Collegamento radio fra i droni (vedi communication.* nelle configurazioni): di serie
-# quelli del file, 60 m senza linea di vista (Wi-Fi realistico, ottobre 2026). RAGGIO_RADIO
-# in metri e LINEA_VISTA=0/1 li cambiano per tutti i droni: RAGGIO_RADIO=10 LINEA_VISTA=1
-# e' il modello del paper (collegamento ottico a corto raggio).
-RAGGIO_RADIO="${RAGGIO_RADIO:-}"
-LINEA_VISTA="${LINEA_VISTA:-}"
 REGISTRATORI=()
+BAG_DIR=""     # bag di FAST-LIO in corso (BAG_LIO=1), vedi piu' sotto
 # Quanto si aspetta il "finished exploration" prima di salvare le mappe e uscire.
 # Era 900 s, e siccome agisce indipendentemente dal tetto della campagna,
 # all'esplorazione non sono mai stati concessi piu' di 900 s: ogni run finiva a
@@ -179,6 +167,23 @@ if ! [[ "$DRONE_NUM" =~ ^[0-9]+$ ]] || [ "$DRONE_NUM" -lt 1 ]; then
   echo "drone_num non valido: $DRONE_NUM (serve un intero >= 1)"
   exit 1
 fi
+# JETSON=1 (10 dicembre 2026): ritmi del pianificatore per la Jetson Orin Nano (6 core A78AE a 1.5
+# GHz, ~5 volte piu' lenti di un core del Ryzen 9950X): 3 thread OpenMP, giro globale ogni 0.5 s, una
+# nuvola su 2 per mappa, frontiere e foto (esploratore/cpu.hpp, CloudOdomCallback). Di serie sulle
+# macchine aarch64; sul PC si prova con scripts/emula_jetson.sh (cubicle_office, 99.8% delle foto in
+# 360 s col giro ogni 0.5 s, 388 s ogni 0.3: il nodo ha un solo thread e il giro lo blocca).
+JETSON="${JETSON:-$([ "$(uname -m)" = aarch64 ] && echo 1 || echo 0)}"
+if [ "$JETSON" = "1" ]; then
+  export FILI_PIANIFICATORE="${FILI_PIANIFICATORE:-3}" PERIODO_GIRO="${PERIODO_GIRO:-0.5}" NUVOLA_OGNI="${NUVOLA_OGNI:-2}"
+fi
+# POSTPRODUZIONE=1 (di serie, 10 dicembre 2026): la run archivia anche i dati grezzi della mappa in
+# risultati_prova/<run>/grezzi (non in git), per ricostruire dopo il volo, su un computer potente,
+# qualcosa di meglio della mappa fatta qui (scripts/postproduzione.py): i fotogrammi chiave della
+# webcam con pose e intrinseci (fotogrammi/pose.json), la nuvola completa del lidar a 2 cm
+# (punti.npz) e le scansioni una per una (scansioni.npz, SCANSIONI=1: di serie sul PC, non sul
+# Jetson per la RAM). ~1 GB in cubicle_office. POSTPRODUZIONE=0: solo le mappe finite, come prima.
+POSTPRODUZIONE="${POSTPRODUZIONE:-1}"
+if [ "$POSTPRODUZIONE" = "1" ] && [ "$JETSON" != "1" ]; then SCANSIONI="${SCANSIONI:-1}"; fi
 # Le attese qui sotto sono in secondi di PARETE, mentre lo stack (con TEMPO_SIM=1) e i
 # suoi tetti di tempo (fsm.max_explore_time, fase di visita) contano secondi SIMULATI: con
 # N droni il Jetson simula a ~1/N della velocita' di un drone solo, quindi le attese di
@@ -218,6 +223,11 @@ archivia_run() {
   [ -e "$dst" ] && dst="${dst}_$(date +%S)"
   mkdir -p "$dst" || { echo "    ATTENZIONE: archivio non creato in $dst"; return 1; }
   cp "$LOG_DIR/exploration.log" "$dst/rel_expl_1.log"
+  # Bag di FAST-LIO (BAG_LIO=1): resta fuori dall'archivio, col nome della run
+  if [ -n "$BAG_DIR" ] && [ -d "$BAG_DIR" ]; then
+    local bag_finale="$(dirname "$BAG_DIR")/$(basename "$dst")"
+    mv "$BAG_DIR" "$bag_finale" && echo "$bag_finale" > "$dst/rel_bag_lio.txt"
+  fi
   # Il mondo come e' stato volato: descrizione (origine, partenze, zona), mondo
   # normalizzato e configurazione dello stack.
   cp "$LOG_DIR/mondo/mondo.json" "$dst/rel_mondo.json" 2>/dev/null
@@ -241,6 +251,19 @@ archivia_run() {
     # mappa 3D, gia' fatta qui sopra (vedi FOTO in cima). Le loro pose si' (piccole):
     # dicono quale drone ha fotografato cosa.
     cp "$MAPPA_DIR/fotogrammi/pose.json" "$dmappa/pose_fotogrammi.json" 2>/dev/null
+    # POSTPRODUZIONE=1: anche i dati grezzi (vedi in cima), per scripts/postproduzione.py
+    if [ "$POSTPRODUZIONE" = "1" ]; then
+      mkdir -p "$dst/grezzi"
+      cp -r "$MAPPA_DIR/fotogrammi" "$dst/grezzi/" 2>/dev/null
+      cp "$MAPPA_DIR"/punti.npz "$MAPPA_DIR"/scansioni.npz "$dst/grezzi/" 2>/dev/null
+    fi
+    # RAFFINA=1: la mappa raffinata e' quella principale, quella del volo resta accanto
+    if [ -f "$MAPPA_DIR/raffinata/mappa_realistica.ply" ]; then
+      mv "$dmappa/mappa_realistica.ply" "$dmappa/mappa_realistica_volo.ply" 2>/dev/null
+      cp "$MAPPA_DIR"/raffinata/anteprima_*.png "$MAPPA_DIR/raffinata/mappa_realistica.ply" \
+        "$MAPPA_DIR/raffinata/nuvola_colorata.ply" "$dmappa/" 2>/dev/null
+      cp "$MAPPA_DIR/raffinata/fotogrammi/pose.json" "$dmappa/pose_fotogrammi.json" 2>/dev/null
+    fi
   fi
   for i in $(seq 0 $((DRONE_NUM - 1))); do
     cp "$LOG_DIR/px4_$i.log" "$dst/rel_px4_1_$i.log" 2>/dev/null
@@ -257,7 +280,7 @@ archivia_run() {
   {
     echo "inizio:          $(date -d "@$RUN_T0" '+%Y-%m-%d %H:%M:%S')"
     echo "fine:            $(date '+%Y-%m-%d %H:%M:%S')${1:+  (run interrotta)}"
-    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE VEL_MAX=$VEL_MAX VISITA=$VISITA FASE_FOTO=$FASE_FOTO IMBARDATA_FOTO=$IMBARDATA_FOTO GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${RAGGIO_RADIO:+ RAGGIO_RADIO=$RAGGIO_RADIO}${LINEA_VISTA:+ LINEA_VISTA=$LINEA_VISTA}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"} ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
+    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE PIANIFICATORE=$PIANIFICATORE${VOLO_PROVA_LATO:+ VOLO_PROVA_LATO=$VOLO_PROVA_LATO}${VOLO_PROVA_VERSO:+ VOLO_PROVA_VERSO=$VOLO_PROVA_VERSO}${VOLO_PROVA_ACC:+ VOLO_PROVA_ACC=$VOLO_PROVA_ACC}${VOLO_PROVA_IMB:+ VOLO_PROVA_IMB=$VOLO_PROVA_IMB} VEL_MAX=$VEL_MAX${IMBARDATA_MAX:+ IMBARDATA_MAX=$IMBARDATA_MAX}${PESO_IMBARDATA_GIRO:+ PESO_IMBARDATA_GIRO=$PESO_IMBARDATA_GIRO}${EPIC_PARAMETRI:+ EPIC_PARAMETRI=\"$EPIC_PARAMETRI\"}${FASTLIO_PARAMETRI:+ FASTLIO_PARAMETRI=\"$FASTLIO_PARAMETRI\"}${SCANSIONI:+ SCANSIONI=$SCANSIONI} GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${GPU_EGL:+ GPU_EGL=$GPU_EGL}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${PX4_VEL_MAX:+ PX4_VEL_MAX=$PX4_VEL_MAX}${PX4_TILT_MAX:+ PX4_TILT_MAX=$PX4_TILT_MAX}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${QUOTA_MINIMA:+ QUOTA_MINIMA=$QUOTA_MINIMA}${BAG_LIO:+ BAG_LIO=$BAG_LIO}${RAFFINA:+ RAFFINA=$RAFFINA} POSTPRODUZIONE=$POSTPRODUZIONE JETSON=$JETSON${PAVIMENTO_PIATTO:+ PAVIMENTO_PIATTO=$PAVIMENTO_PIATTO}${VOLO_SUOLO:+ VOLO_SUOLO=$VOLO_SUOLO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"} ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
     echo "droni:           $DRONE_NUM"
     echo "RTF medio:       $( [ -s "$LOG_DIR/rtf.txt" ] && awk '{s+=$1; n++} END {if (n) printf "%.2f (%d campioni)", s/n, n}' "$LOG_DIR/rtf.txt" || echo '-')"
     echo "mondo:           $MONDO_NOME ($MONDO_ORIGINE)"
@@ -289,10 +312,7 @@ cleanup() {
   pkill -9 -f "gz sim" 2>/dev/null
   pkill -9 -f "parameter_bridge" 2>/dev/null
   pkill -9 -f "c2x_px4_bridge" 2>/dev/null
-  pkill -9 -f "exploration_node" 2>/dev/null
-  pkill -9 -f "mtsp_node" 2>/dev/null
-  pkill -9 -f "plan_manage/traj_server" 2>/dev/null
-  pkill -9 -f "swarm_relay" 2>/dev/null
+  pkill -9 -f "esploratore" 2>/dev/null   # il pianificatore nuovo (PIANO_EPIC_RL.md)
   pkill -9 -f "fastlio_mapping" 2>/dev/null
   pkill -9 -f "registra_mappa.py" 2>/dev/null
   # Run chiusa a meta' (Ctrl+C in volo, errore): se lo stack era partito si
@@ -360,9 +380,32 @@ fi
 # shellcheck disable=SC1091
 source "$LOG_DIR/mondo/mondo.env"
 PX4_GZ_WORLD="$MONDO_NOME"
+# VOLO A QUOTA COSTANTE DAL SUOLO (9 dicembre 2026, richiesta dell'utente: sempre 1.3 m da terra,
+# anche su salite e discese): di serie col pianificatore EPIC, VOLO_SUOLO=0 lo spegne (quote
+# assolute come prima). Vedi PROVENIENZA.md 29 in src/esploratore. In cubicle_office e' anche piu'
+# veloce: 204 s invece di 293 (2 run), foto 96-98% invece di 100.
+if [ "$PIANIFICATORE" = "epic" ]; then VOLO_SUOLO="${VOLO_SUOLO:-1.3}"; fi
+if [ -n "${VOLO_SUOLO:-}" ] && [ "$VOLO_SUOLO" != "0" ]; then export VOLO_SUOLO; else unset VOLO_SUOLO; fi
+# VINCOLO DI PAVIMENTO PIATTO di FAST-LIO (nota 5 in c2x_sim.yaml): di serie nei mondi col pavimento
+# piano, dove toglie lo scivolamento di quota (da 47 a 2 cm); mai dove il suolo non e' piano (rampe,
+# parco: la piattaforma dei giochi sembrerebbe pavimento). PAVIMENTO_PIATTO=0 lo spegne.
+case "$MONDO_NOME" in
+  cubicle_office|office_small|office_small_texture|empty_room) PAVIMENTO_PIATTO="${PAVIMENTO_PIATTO:-1}" ;;
+esac
+if [ "${PAVIMENTO_PIATTO:-0}" = "1" ]; then export PAVIMENTO_PIATTO; else unset PAVIMENTO_PIATTO; fi
 # Modelli del mondo (accanto al file, del progetto, di PX4, ...): Gazebo li trova da
 # qui, senza rete per quelli gia' presenti.
 export GZ_SIM_RESOURCE_PATH="$MONDO_RISORSE${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+# GPU_EGL=1: sensori di Gazebo disegnati dalla GPU NVIDIA anche senza la sessione al monitor
+# (desktop remoto xrdp, ssh). /dev/dri e' solo dell'utente seduto al monitor e Gazebo ripiegava
+# su llvmpipe (CPU, mondo caricato in oltre 60 s); /dev/nvidia* invece e' di tutti, e l'EGL di
+# NVIDIA in modalita' headless lo usa direttamente (pc-frasco, 1 dicembre 2026). La bandiera
+# --headless-rendering passa da PX4_GZ_SIM_RENDER_ENGINE, che px4-rc.gzsim aggiunge senza
+# virgolette alla riga di gz sim (niente modifiche a PX4).
+if [ "${GPU_EGL:-0}" = 1 ]; then
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  export PX4_GZ_SIM_RENDER_ENGINE="ogre2 --headless-rendering"
+fi
 
 # Preparazione: eliminazione dei residui, potatura dei registri, verifica di
 # risorse, file e allineamento dei binari ai sorgenti. Vedi scripts/preflight.sh
@@ -394,30 +437,8 @@ echo "[1/6] Avvio di $DRONE_NUM istanze PX4 SITL + Gazebo (mondo: $PX4_GZ_WORLD)
 # macchina su cui e' stata fatta la build (e la cartella dei mondi di PX4): lo si
 # riscrive a ogni run dai percorsi di QUESTA copia del progetto, con la cartella del
 # mondo preparato. Cosi' il progetto si sposta o si copia senza toccare nulla.
-#
-# Con ODOM_SOURCE=livo il drone viene da una COPIA del modello nella cartella della run,
-# con la telecamera a LIVO_FOTO_HZ (di serie 10) invece di 5: FAST-LIVO2 aggiorna la stima
-# solo all'arrivo di un'immagine, e a 5 Hz la stima andava a PX4 a 5 Hz con 0.16 s di
-# ritardo (FAST-LIO: 10 Hz, 0.08 s). Il modello di PX4 resta com'e', per le altre run.
 MODELLI_PX4="$PX4_DIR/Tools/simulation/gz/models"
 MODELLI_RUN="$MODELLI_PX4"
-if [ "$ODOM_SOURCE" = "livo" ]; then
-  MODELLI_RUN="$LOG_DIR/modelli"
-  rm -rf "$MODELLI_RUN"; mkdir -p "$MODELLI_RUN"
-  cp -rL "$MODELLI_PX4/x500_mid360" "$MODELLI_RUN/"   # -L: in PX4 e' un collegamento
-  python3 - "$MODELLI_RUN/x500_mid360/model.sdf" "${LIVO_FOTO_HZ:-10}" <<'PY' || exit 1
-import re, sys
-f, hz = sys.argv[1], sys.argv[2]
-s = open(f).read()
-i = s.index('<sensor name="front_camera"')
-j = s.index('</sensor>', i)
-blocco, n = re.subn(r'<update_rate>[^<]*</update_rate>', f'<update_rate>{hz}</update_rate>', s[i:j], count=1)
-if n != 1:
-    sys.exit('telecamera frontale senza update_rate nel modello')
-open(f, 'w').write(s[:i] + blocco + s[j:])
-PY
-  echo "    FAST-LIVO2: telecamera a ${LIVO_FOTO_HZ:-10} Hz (modello in $MODELLI_RUN)."
-fi
 cat > "$PX4_BUILD/rootfs/gz_env.sh" <<GZENV
 #!/usr/bin/env bash
 # SCRITTO DA scripts/run_multi_exploration.sh a ogni run (percorsi di questa copia).
@@ -490,12 +511,14 @@ for d in $(seq 1 "$DRONE_NUM"); do
   # Wait for this instance before starting the next: instance 0 has to have the
   # world up before the others probe for it, and staggering the spawns keeps
   # them from racing on the same /world/<w>/create service.
-  for i in $(seq 1 60); do
+  # PX4_AVVIO_MAX (s, di serie 60): senza accesso alla GPU (sessione remota, 1 dicembre 2026)
+  # Gazebo disegna con la CPU e carica il mondo molto piu' lentamente.
+  for i in $(seq 1 "${PX4_AVVIO_MAX:-60}"); do
     grep -q "Startup script returned successfully" "$LOG_DIR/px4_$inst.log" 2>/dev/null && break
     sleep 1
   done
   if ! grep -q "Startup script returned successfully" "$LOG_DIR/px4_$inst.log" 2>/dev/null; then
-    echo "ERRORE: l'istanza PX4 $inst non e' partita entro 60s. Controlla $LOG_DIR/px4_$inst.log"
+    echo "ERRORE: l'istanza PX4 $inst non e' partita entro ${PX4_AVVIO_MAX:-60}s. Controlla $LOG_DIR/px4_$inst.log"
     exit 1
   fi
   echo "    OK - istanza $inst pronta (modello x500_mid360_$inst, pose $pose)."
@@ -513,7 +536,7 @@ done
 echo "    OK - $(grep -ci 'session established' "$LOG_DIR/xrce.log" 2>/dev/null) sessioni PX4 connesse."
 
 # --- 3-5. The whole ROS2 side in one launch ---
-echo "[3/6] Avvio bridge + stack di esplorazione + relay swarm (config: $MONDO_CONFIG)..."
+echo "[3/6] Avvio ponti + stima + pianificatore (zona: $MONDO_CONFIG)..."
 
 # The launch file needs the same spawn poses PX4 was given: PX4's local position
 # is relative to each vehicle's own spawn point, so odometry_bridge has to add
@@ -530,20 +553,13 @@ launch_exploration_stack() {
   : > "$LOG_DIR/exploration.log"
   (
     source "$ROS2_SETUP"; source "$WS_SETUP"
-    # FAST-LIVO2 (ODOM_SOURCE=livo) scrive qui i suoi file (tempi per fotogramma in
-    # lio_timing.csv, stati in mat_pre.txt / mat_out.txt).
-    export C2X_LIVO_DIR="$LOG_DIR/fast_livo2"
     export C2X_SOLO_STIMA="$SOLO_STIMA"
-    ros2 launch exploration_manager multi_drone_exploration.launch.py \
+    ros2 launch drone_bringup esplorazione.launch.py \
       odom_source:="${ODOM_SOURCE:-px4}" \
       tempo_sim:="$([ "$TEMPO_SIM" = 1 ] && echo true || echo false)" \
-      ${RAGGIO_RADIO:+raggio_radio:="$RAGGIO_RADIO"} \
-      ${LINEA_VISTA:+linea_vista:="$([ "$LINEA_VISTA" = 1 ] && echo true || echo false)"} \
-      drone_num:="$DRONE_NUM" config_name:="$MONDO_CONFIG" world:="$PX4_GZ_WORLD" \
+      drone_num:="$DRONE_NUM" zona_config:="$MONDO_CONFIG" world:="$PX4_GZ_WORLD" \
+      pianificatore:="$PIANIFICATORE" \
       spawn_poses:="$SPAWN_POSES_ARG" initial_spin_rate:="$GIRO_INIZIALE" max_vel:="$VEL_MAX" \
-      photo_completion:="$([ "$FASE_FOTO" = 1 ] && echo true || echo false)" \
-      photo_yaw:="$([ "$IMBARDATA_FOTO" = 1 ] && echo true || echo false)" \
-      visit_completion:="$([ "$VISITA" = 1 ] && echo true || echo false)" \
       > "$LOG_DIR/exploration.log" 2>&1
   ) &
   EXPL_PID=$!
@@ -573,12 +589,9 @@ launch_exploration_stack() {
 
 stop_exploration_stack() {
   [ -n "$EXPL_PID" ] && kill -9 "$EXPL_PID" 2>/dev/null
-  pkill -9 -f "exploration_node" 2>/dev/null
-  pkill -9 -f "mtsp_node" 2>/dev/null
-  pkill -9 -f "plan_manage/traj_server" 2>/dev/null
+  pkill -9 -f "esploratore" 2>/dev/null
   pkill -9 -f "c2x_px4_bridge" 2>/dev/null
   pkill -9 -f "parameter_bridge" 2>/dev/null
-  pkill -9 -f "swarm_relay" 2>/dev/null
   sleep 3
 }
 
@@ -600,9 +613,25 @@ if [ "$MAPPA_REALISTICA" = "1" ]; then
     exec nice -n 10 python3 "$SCRIPT_DIR/registra_mappa.py" --world "$PX4_GZ_WORLD" \
       --drone "$(seq -s, 1 "$DRONE_NUM")" --out "$MAPPA_DIR" \
       $([ "$FOTO" = 1 ] && echo --foto) $([ "$TEMPO_SIM" = 1 ] && echo --tempo_sim) \
+      $([ "${SCANSIONI:-0}" = 1 ] && echo --scansioni) \
     ) > "$LOG_DIR/registra_mappa.log" 2>&1 &
   REGISTRATORI+=($!)
   echo "    Registrazione della mappa realistica avviata ($([ "$FOTO" = 1 ] && echo "telecamera + lidar" || echo "solo lidar, telecamera spenta")$([ "$DRONE_NUM" -gt 1 ] && echo ", mappa fusa di $DRONE_NUM droni"))."
+fi
+# BAG_LIO=1 (9 dicembre 2026): bag di lidar (dopo l'adattatore), IMU e odometria di FAST-LIO del
+# drone 1, col tempo simulato, per rigiocare FAST-LIO dopo il volo con impostazioni diverse
+# (scripts/rigioca_fastlio.py): una missione che fa scivolare la stima si studia in minuti invece
+# di rifare voli da 10. Su disco in addestramento/dati/bag (non in git, ~6 MB/s); all'archiviazione
+# prende il nome della run. Si ferma con SIGINT insieme al registratore della mappa.
+if [ "${BAG_LIO:-0}" = "1" ]; then
+  BAG_DIR="$(dirname "$WS_DIR")/addestramento/dati/bag/in_corso_$$"
+  rm -rf "$BAG_DIR"; mkdir -p "$(dirname "$BAG_DIR")"
+  ( source "$ROS2_SETUP"; source "$WS_SETUP"
+    exec nice -n 5 ros2 bag record --use-sim-time -s mcap -o "$BAG_DIR" \
+      /drone_1/lidar/points_lio /drone_1/lidar/imu /drone_1/lio/odometry
+  ) > "$LOG_DIR/bag_lio.log" 2>&1 &
+  REGISTRATORI+=($!)
+  echo "    Registrazione della bag di FAST-LIO avviata ($BAG_DIR)."
 fi
 
 launch_exploration_stack
@@ -809,17 +838,42 @@ if [ "$MAPPA_REALISTICA" = "1" ]; then
       # pareti visibili 99.9-100%, precisione 100%). Col GPS no: l'imbardata
       # dalla bussola sbaglia di ~2 gradi e quei punti sono proprio i doppioni
       # delle pareti (precisione 3D 88-92% contro 93-97%, campagna V16).
-      if [ "${ODOM_SOURCE:-px4}" = "lio" ] || [ "${ODOM_SOURCE:-px4}" = "livo" ]; then MIN_CONTEGGIO=1; else MIN_CONTEGGIO=2; fi
+      if [ "${ODOM_SOURCE:-px4}" = "lio" ]; then MIN_CONTEGGIO=1; else MIN_CONTEGGIO=2; fi
       # Uscita completa in $LOG_DIR/ricostruisci.log; qui solo le righe [ricostruisci] e,
       # se fallisce, la coda dell'errore (prima un errore non si vedeva affatto).
       if ! PATH=/usr/bin:$PATH /usr/bin/python3 "$SCRIPT_DIR/ricostruisci_mappa.py" "$dir" \
-        --min_conteggio "$MIN_CONTEGGIO" --max_fotogrammi $((1000 * DRONE_NUM)) \
+        --min_conteggio "$MIN_CONTEGGIO" --max_fotogrammi $((3000 * DRONE_NUM)) \
         > "$LOG_DIR/ricostruisci.log" 2>&1; then
         grep "^\[ricostruisci\]" "$LOG_DIR/ricostruisci.log"
         echo "    ATTENZIONE: mappa 3D non riuscita; ultime righe di $LOG_DIR/ricostruisci.log:"
         tail -5 "$LOG_DIR/ricostruisci.log" | sed 's/^/      /'
       else
         grep "^\[ricostruisci\]" "$LOG_DIR/ricostruisci.log"
+      fi
+      # RAFFINA=1 (10 dicembre 2026): chiusura d'anello dopo il volo. Le scansioni (SCANSIONI=1)
+      # si riallineano col grafo delle pose di raffina_mappa.py (solo imbardata e spostamento
+      # orizzontale: la quota di FAST-LIO col pavimento piatto e' gia' a 0.5 cm) e la mappa
+      # colorata si rifa' dai dati corretti. SPERIMENTALE: cubicle_office, run 2026-12-10_1106, vertici
+      # oltre 5 cm dal vero dal 2.2 allo 0.1% (p95 da 3.7 a 2.5 cm); run 1122, con la stima di volo gia'
+      # buona, dall'1.1 al 7.0% (il grafo ha spostato i nodi di 4 cm): la mappa del volo resta in
+      # archivio per il confronto. In volo non si usa: con le sole informazioni del momento le chiusure
+      # sbagliate fra cubicoli simili portavano la stima fino a 18 cm (chiusura_anello.py --causale).
+      # Costa 5-7 minuti a missione.
+      if [ "${RAFFINA:-0}" = "1" ] && [ -f "$dir/scansioni.npz" ]; then
+        echo "    Raffinamento della mappa (chiusura d'anello dopo il volo)..."
+        if PATH=/usr/bin:$PATH /usr/bin/python3 "$SCRIPT_DIR/raffina_mappa.py" "$dir" --metodo grafo --gdl 4 \
+             --pavimento 0 --voxel_rif 0.05 --uscita "$dir/raffinata" > "$LOG_DIR/raffina.log" 2>&1 &&
+           PATH=/usr/bin:$PATH /usr/bin/python3 "$SCRIPT_DIR/ricostruisci_mappa.py" "$dir/raffinata" \
+             --min_conteggio "$MIN_CONTEGGIO" --max_fotogrammi $((3000 * DRONE_NUM)) \
+             > "$LOG_DIR/ricostruisci_raffinata.log" 2>&1; then
+          grep "^\[raffina\] grafo" "$LOG_DIR/raffina.log" | tail -1
+          grep "^\[ricostruisci\] colore" "$LOG_DIR/ricostruisci_raffinata.log"
+        else
+          echo "    ATTENZIONE: raffinamento non riuscito (vedi $LOG_DIR/raffina.log): resta la mappa del volo"
+          rm -rf "$dir/raffinata"
+        fi
+      elif [ "${RAFFINA:-0}" = "1" ]; then
+        echo "    ATTENZIONE: RAFFINA=1 vuole le scansioni (SCANSIONI=1): resta la mappa del volo"
       fi
       # Finestra separata dalla simulazione (setsid): resta aperta anche dopo il
       # Ctrl+C che chiude tutto il resto, cosi' la mappa si guarda con calma.

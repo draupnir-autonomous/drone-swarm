@@ -41,11 +41,11 @@ pf_kill_stale() {
   # /run_multi_exploration.sh"), non dal nome dentro una riga di comando
   # qualsiasi: cosi' si eliminava anche la shell di chi stava lanciando la run.
   # Il confronto e' su "pid args", da cui il prefisso numerico.
-  local pattern="^ *[0-9]+ (/usr)?(/bin/)?bash [^ ]*run_multi_exploration\.sh|bin/px4|gz sim|MicroXRCE|exploration_node"
-  pattern="$pattern|mtsp_node|c2x_px4_bridge|parameter_bridge|swarm_relay"
+  local pattern="^ *[0-9]+ (/usr)?(/bin/)?bash [^ ]*run_multi_exploration\.sh|bin/px4|gz sim|MicroXRCE|esploratore"
+  pattern="$pattern|c2x_px4_bridge|parameter_bridge"
   # fastlio_mapping MANCAVA: un FAST-LIO sopravvissuto a una run precedente
   # continuava a pubblicare una seconda stima sullo stesso topic della run nuova.
-  pattern="$pattern|plan_manage/traj_server|ros_gz_bridge|fastlio_mapping"
+  pattern="$pattern|ros_gz_bridge|fastlio_mapping"
 
   # Noi stessi e i nostri antenati vanno esclusi, SEMPRE.
   #
@@ -82,7 +82,7 @@ pf_kill_stale() {
   pf_targets | xargs -r kill -9 2>/dev/null
   sleep 3
 
-  n=$(ps -eo args | grep -E "bin/px4|gz sim|exploration_node" | grep -v grep | wc -l)
+  n=$(ps -eo args | grep -E "bin/px4|gz sim|esploratore" | grep -v grep | wc -l)
   [ "$n" -gt 0 ] && return $(pf_fail "$n processi non eliminabili; una nuova run misurerebbe rumore")
   pf_say "processi residui eliminati"
   return 0

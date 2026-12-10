@@ -1,0 +1,292 @@
+# Parametri di EPIC per il drone del progetto (x500, Mid-360 inclinato, PX4).
+#
+# Base: config/epic_garage_originale.yaml (EPIC, MARSIM, Mid-360 a 40 gradi) piu' i parametri del
+# suo launch (algorithm.xml). I nomi "a/b" di EPIC qui sono annidati (a: {b: ...}): lo strato di
+# compatibilita' li legge come a.b. Il lancio (drone_bringup/launch/esplorazione.launch.py)
+# sovrascrive cio' che dipende dalla missione: zona (box_0), beccheggio del lidar (dal modello),
+# velocita' massima, drone, cartella di LKH, mappa da salvare.
+/**:
+  ros__parameters:
+    # Ingressi: nuvola gia' in terna mondo (ponte nuvole) e odometria del CORPO (ponte odometria).
+    odometry_topic: odom_world
+    cloud_topic: map_ros/cloud
+
+    fsm:
+      thresh_replan: 0.5
+      emergency_replan_control_error: 1.5
+      replan_time: 0.2
+      debug_planner: false
+      replan_time_after_traj_start: 0.5
+      replan_time_before_traj_end: 0.5
+    exploration:
+      tsp_dir: /tmp/esploratore_lkh   # la sovrascrive il lancio, una per drone
+    bubble_astar:
+      allocate_num: 1000000
+      lambda_heu: 100.0
+      debug: false
+      resolution_astar: 0.2
+      safe_distance: 0.6
+    bubble_topo:
+      cube_discrete_size: 0.3
+      min_x: 0.6
+      min_y: 0.6
+      min_z: 0.3
+      bubble_min_radius: 0.61
+      frontier_bubble_min_radius: 0.5
+      init_region_size_x: 2.5
+      init_region_size_y: 2.5
+      init_region_size_z: 2.0
+      odom_node_distance: 3.0
+    parallel_astar:
+      update_connection_timeout: 0.002
+      insert_node_timeout: 0.002
+      # punti di vista aggiunti al grafo a gruppi di gruppo_inserimento, lasciando il blocco del nodo
+      # ai callback dopo pausa_inserimento s di lavoro (giro a fasi, TopoGraph::insertNodesAGruppi)
+      gruppo_inserimento: 4
+      pausa_inserimento: 0.02
+    max_update_region_num: 99999999
+
+    global_planning:
+      w_vdir: 1.2
+      # tempo d'imbardata nel costo del giro (FastExplorationManager::costoPercorso); 0 in EPIC
+      w_yawdir: 1.0
+    viewpoint_param:          # letti da EPIC ma non usati
+      global_viewpoint_num: 0
+      local_viewpoint_num: 0
+
+    view_graph: false
+    FrontierManager:
+      view_cluster: false
+      view_frt: true
+      cell_size: 0.4
+      noise_cell_range: 1
+      good_observation_direction_score: 0.8
+      # Distanze a cui una superficie conta come vista (EPIC: 4 m da ogni angolo, 12 m con buona
+      # angolazione) e ammasso minimo (EPIC 2 m). Con quelle di EPIC, fatte per il garage, le stanze
+      # si chiudevano guardandole dalle porte: cubicle_office 38-39% dello spazio percorribile mai
+      # passato entro 2 m (2 run). A 2 / 5 m e 1 m: 23-30%, esplorazione 253-269 s invece di 274-283,
+      # foto 90-91% come prima (1 dicembre 2026). Le foto vogliono superfici viste da vicino.
+      good_observation_force_trust_length: 2.0
+      good_observation_trust_length: 5.0
+      update_length: 15.0
+      cluster_max_size: 7.5
+      cluster_min_size: 1.0
+      # Porting ROS2: riesame degli ammassi irraggiungibili o non inquadrati ogni N s (0 = mai, come
+      # EPIC) e tempo per la ricerca sul grafo di un punto di vista (EPIC 0.3 ms). Provato il 1 dicembre
+      # 2026 in cubicle_office (2 run): riesame ogni 5 s e 2 ms non cambiano nulla di misurabile (mai
+      # visitato 26-38% contro 23-30%, irraggiungibili a fine 16-23): restano irraggiungibili perche' il
+      # grafo topologico non arriva dove il drone non e' passato. Riesame spento.
+      riprova_irraggiungibili: 0.0
+      tempo_ricerca_punti_vista: 0.002
+      cluster_min_radius: 1.0
+      cluster_direction_radius: 0.15
+      cluster_minmum_point_num: 5
+    frontier:
+      candidate_dphi: 0.26
+      candidate_znum: 3
+
+    # Campo del Mid-360 (nella sua terna) e beccheggio del montaggio: lidar_pitch lo passa il lancio
+    # (dal modello x500_mid360, 45 gradi). Punti di vista: campo un po' piu' stretto (EPIC).
+    lidar_perception:
+      fov_up: 52.0
+      fov_down: -7.0
+      lidar_pitch: 45.0
+      fov_viewpoint_up: 48.0
+      fov_viewpoint_down: -5.0
+      max_ray_length: 18.0
+
+    # Punti di vista a cilindro attorno alle frontiere. Quote dentro la fascia di volo dello stack:
+    # il ponte dei comandi tiene il riferimento fra 1.0 m (min_flight_z) e max_flight_z (2.0).
+    ViewpointManager:
+      sample_pillar_min_height: 1.1
+      sample_pillar_max_height: 1.8
+      sample_pillar_height_layer_num: 3
+      sample_pillar_min_radius: 1.5
+      sample_pillar_max_radius: 4.0
+      sample_pillar_radius_layer_num: 3
+      sample_pillar_circle_sample_num: 8
+      # ORIZZONTE DEL GIRO (10 dicembre 2026): gli ammassi di frontiera piu' vicini che entrano nel giro
+      # globale. Con 20 (EPIC) il drone lasciava indietro pezzi e ci tornava: in cubicle_office il
+      # 32-36% della strada in celle gia' visitate. Con 60 (e 16 punti di vista foto) 16-23%, strada
+      # -14%, foto uguali (run 1823/1847 contro 1831/1839; scripts/strada_ripetuta.py). 100 e 32 non
+      # rendono di piu' (run 1856, 1904). Il Dijkstra del giro (camminiMinimi) lo rende economico.
+      local_tsp_size: 60
+      consider_range: 0          # letti da EPIC ma non usati
+      global_recluster_size: 0
+
+    # Zona da esplorare: la sovrascrive il lancio con quella di prepara_mondo.py / prepara_reale.py.
+    box_num: 1
+    box_0:
+      down: [-10.0, -10.0, -0.5]
+      up: [10.0, 10.0, 2.5]
+    dead_area_num: 0
+
+    # Traiettorie MINCO. MaxVelMag lo passa il lancio (VEL_MAX). Inclinazione massima 20 gradi come
+    # il tetto di PX4 senza GPS; spinta per un x500 da ~2 kg con margine (TWR ~1.5).
+    max_traj_len: 10.0
+    DilateRadiusSoft: 0.6
+    DilateRadiusHard: 0.5
+    MaxCorridorSize: 3.5
+    MaxVelMag: 1.0
+    maxBdrMag: 10000.0
+    MaxTiltAngle: 0.35
+    MinThrust: 10.0
+    MaxThrust: 30.0
+    VehicleMass: 2.0
+    GravAcc: 9.81
+    HorizDrag: 0.70
+    VertDrag: 0.80
+    ParasDrag: 0.01
+    SpeedEps: 0.0001
+    WeightT: 2000.0
+    WeightSafeT: 400.0
+    ChiVec: [2.0e+5, 1.5e+4, 1.0e+4, 1.0e+5, 1.0e+5]
+    SmoothingEps: 0.015
+    IntegralIntervs: 32
+    RelCostTol: 1.0e-6
+    # 0.6 rad/s come il volo di prova (1 dicembre 2026): a 1.0 una rotazione rapida quasi da fermi a
+    # 0.9 m di quota in cubicle_office ha fatto slittare FAST-LIO di 60 cm in 4 s (lidar inclinato).
+    yaw_max_vel: 0.6
+    yaw_rho_vis: 10000.0
+    yaw_time_fwd: 3.0
+    # Volo "cieco" col lidar inclinato (planner_manager.cpp, planExploreTraj): se nei primi
+    # `orizzonte` secondi la velocita' (oltre `vel_min` m/s) va a piu' di `angolo_max` gradi dalla
+    # prua, la traiettoria si rifa' a velocita' massima dimezzata, fino a `vel_ridotta`. Il Mid-360
+    # a 45 gradi vede alla quota del drone solo entro ~97 gradi dalla prua.
+    cieco:
+      angolo_max: 75.0
+      vel_min: 0.3
+      orizzonte: 3.0
+      vel_ridotta: 0.3
+    # Spostamenti brevi (planner_manager.cpp: calculateTimelb, YawTrajOpt, planExploreTraj): sotto
+    # `lunghezza` m in orizzontale l'imbardata va dritta alla finale invece di girarsi verso il
+    # moto; le direzioni del moto per il tempo minimo d'imbardata si prendono a `tratto` m; se
+    # l'ottimizzatore fallisce su meno di `distanza` m, traiettoria diretta.
+    # Impegno sulla meta del giro classico (fast_exploration_manager.cpp, planGlobalPath): la meta
+    # scelta resta la prima del giro finche' esiste, finche' il drone non e' a `raggio` m e finche'
+    # il suo costo non supera `crescita` volte quello della scelta piu' `margine` s (3 dic 2026).
+    impegno:
+      attivo: true
+      raggio: 0.5
+      crescita: 1.5
+      margine: 3.0
+    # Traiettoria oltre il tetto di velocita' (planExploreTraj): stirata nel tempo fino a questo
+    # fattore, oltre rifatta con un tetto piu' basso (3 dicembre 2026).
+    # Foto in volo (planner_manager.cpp, YawTrajOpt): nei trasferimenti la prua puo' lasciare la
+    # direzione del moto fino a `deviazione` gradi verso le zone non fotografate (0 = spenta).
+    foto_in_volo:
+      deviazione: 0.0
+    velocita:
+      stiramento_max: 1.3
+    breve:
+      lunghezza: 0.5         # 1.0 fino al 2 dic: le fughe dalle pareti (< 1 m) andavano all'indietro alla cieca
+      distanza: 0.6
+      tratto: 0.5
+
+    # Fascia di quota del volo per grafo e corridoi (lidar_map.h, IsInMap; planner_manager.cpp): la
+    # passa il lancio dal pavimento e dal tetto del ponte dei comandi. La zona box_0 resta per le
+    # frontiere.
+    volo:
+      quota_min: 0.9
+      quota_max: 2.0
+      # Volo a quota dal suolo (volo/suolo dal lancio, VOLO_SUOLO): terreno piu' alto entro
+      # terreno_raggio m per la quota di volo (0.5 fino al 9 dicembre: il drone passava a 0.85 m da
+      # uno spigolo del ripiano di "rampe"); pavimento virtuale dei corridoi sotto_virtuale m sotto la
+      # quota di volo (la traiettoria resta almeno suolo - sotto_virtuale m sopra il terreno); mete
+      # fino a rialzo_max m sopra la quota di volo (punti di vista alti dello strato telecamera, sotto
+      # il tetto del ponte: suolo + 0.7). margine_z (fascia di quota per tratto, -1 = spenta): provata
+      # a 0.2 il 9 dicembre, corridoi degeneri sulle rampe.
+      terreno_raggio: 0.6
+      sotto_virtuale: 0.3
+      margine_z: -1.0
+      rialzo_max: 0.65
+
+    # STRATO TELECAMERA (fase 3 di PIANO_EPIC_RL.md, src/frontier_manager/strato_foto.cpp): celle di
+    # superficie inquadrate dalla webcam e zone viste bene dal lidar ma non fotografate, con un punto
+    # di vista e un'imbardata nel giro globale. Campo, beccheggio e centro ottico li passa il lancio
+    # (dal modello x500_mid360 in simulazione). Portata 8 m come la colorazione della mappa 3D
+    # (ricostruisci_mappa.py) e 48x36 raggi: con 6 m e 32x24 lo strato contava fotografato il 62% delle
+    # superfici quando la mappa ne colorava il 91% (1 dicembre 2026) e avrebbe inseguito zone gia' fatte.
+    foto:
+      attiva: true
+      hfov: 1.5708
+      larghezza: 640.0
+      altezza: 480.0
+      beccheggio: 0.15
+      offset: [0.16, 0.0, -0.05]
+      portata: 8.0
+      raggi_h: 48
+      raggi_v: 36
+      min_celle: 6
+      quota_min: -0.3
+      quota_max: 3.0
+      max_zone: 16
+      periodo: 2.0
+      blocco: 2.0
+      raggio_min: 2.0
+      raggio_max: 4.5
+      # cerchi di candidati da raggio_min a raggio_max (2 cerchi, 2.0 e 3.5 m, fino al 9 dicembre:
+      # alla quota unica le pareti alte delle zone senza punto di vista si vedevano solo da piu'
+      # lontano) e, col volo a quota dal suolo, livello alto rialzo m sopra solo per le zone che
+      # dalla quota di volo non si vedono (scegliVisteFoto)
+      raggi: 3
+      rialzo: 0.6
+      # velocita' di passaggio sui punti di vista (m/s, 0 = fermarsi): la foto si scatta passando,
+      # verso la meta successiva se sta entro 60 gradi dalla prua (callExplorationPlanner)
+      vel_passaggio: 0.5
+      # celle con meno di min_punti punti nella mappa lidar (a 0.1 m) non si inseguono: punti sparsi
+      # che la mappa 3D colorata scarta (88% delle celle "da fotografare" a fine missione, run 1654)
+      min_punti: 8
+      # una cella fantasma (meno di min_punti punti) si riconta ogni riconta_fantasma s; il calcolo
+      # delle zone lascia il blocco del nodo ai callback ogni pausa_ogni s (giro a fasi)
+      riconta_fantasma: 10.0
+      pausa_ogni: 0.02
+      distanza_ostacoli: 1.0
+      tolleranza_vista: 0.8
+      tolleranza_profondita: 0.5
+      raggio_punto: 0.07
+      # Punti di vista per piu' zone (scegliVisteFoto): copertura golosa dei campioni delle max_zone
+      # zone piu' vicine, al massimo max_viste punti per giro, ciascuno con almeno min_copertura
+      # campioni nuovi.
+      max_viste: 16              # 6 fino al 10 dicembre 2026: vedi ViewpointManager.local_tsp_size
+      min_copertura: 3
+      campioni_zona: 8
+      # zone a gruppi di max_zone, dalle piu' vicine, finche' non ci sono max_viste punti di vista
+      # o non passano tempo_max s di calcolo
+      tempo_max: 0.03
+
+    # RISERVA SENZA GRAFO (porting ROS2, FastExplorationManager::percorsoDiretto): quando il grafo
+    # topologico (che cresce solo dove il drone e' passato) non arriva a un punto di vista o alla meta,
+    # percorso sulla nuvola con l'A* a bolle di EPIC: al massimo max_per_giro ricerche da `tempo` s per
+    # giro globale (e per gli ammassi), 50 ms per il percorso verso la meta e per il rientro.
+    riserva_diretta:
+      attiva: true
+      tempo: 0.015
+      tempo_ultimo: 0.2      # quando nessun punto di vista e' raggiungibile (prima di finire)
+      fetta: 0.03            # nel giro a fasi le ricerche piu' lunghe vanno a fette di `fetta` s
+      max_per_giro: 4
+      # punti di vista degli ammassi: uno vicino (0.3 m) a una ricerca fallita da meno di ritenta s
+      # si salta e si prova il successivo (0 = si riprova a ogni giro)
+      ritenta: 3.0
+
+    # Mete escluse (FastExplorationManager::escludiMeta): dopo `dopo` secondi di fallimenti di fila
+    # del pianificatore locale verso la stessa meta, quella meta resta fuori dal giro per `durata` s.
+    # Politica ad attenzione per la meta (fase 5; addestramento/ e politica.cpp): spenta di serie.
+    # file vuoto = modelli/politica_mete.bin del pacchetto (lo mette il lancio).
+    politica:
+      attiva: false
+      file: ""
+      k: 30
+      vel: 0.85
+    esclusione:
+      durata: 60.0
+      dopo: 2.0
+      irraggiungibili: 30.0   # punti di vista che la riserva prova e non raggiunge
+
+    # Contratto con lo stack (missione.cpp).
+    missione:
+      drone_id: 1
+      tempo_max_rientro: 120.0
+      conferma_fine: 3.0
+    esplorazione:
+      tempo_max: 0.0   # 0 = nessun tetto; sul drone vero lo mette prepara_reale.py

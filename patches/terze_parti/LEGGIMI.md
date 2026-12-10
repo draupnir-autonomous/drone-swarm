@@ -6,9 +6,10 @@ non più come repository git annidati. Le patch qui accanto sono solo documentaz
 
 | cartella | origine | versione | patch |
 |---|---|---|---|
-| `ros2_ws/src/terze_parti/Sophus` | https://github.com/strasdat/Sophus | 1.22.10 | `Sophus-1.22.10.patch` |
-| `ros2_ws/src/terze_parti/rpg_vikit` | https://github.com/Robotic-Developer-Road/rpg_vikit | 4b7abc8 (+ `vikit_py/COLCON_IGNORE`) | `rpg_vikit-4b7abc8.patch` |
 | `ros2_ws/src/fast_lio/include/ikd-Tree` | https://github.com/hku-mars/ikd-Tree (ramo fast_lio) | sottomodulo di FAST-LIO | nessuna |
 | `terze_parti/Livox-SDK2` | https://github.com/Livox-SDK/Livox-SDK2 | c0796f0 (v1.3.1-3) | nessuna |
 
 I loro `.git` originali sono in `_git_annidati_backup/` sulla Jetson (non versionati).
+
+Sophus e rpg_vikit (con le loro patch) servivano solo a FAST-LIVO2: tolti il 30 novembre 2026
+insieme a lui, restano nel tag git `c2x-explorer-finale`.

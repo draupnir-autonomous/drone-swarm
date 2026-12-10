@@ -29,6 +29,8 @@ __pycache__/
 !/risultati_prova/**/*.json
 !/risultati_prova/**/*.yaml
 !/risultati_prova/**/*.csv
+# la nuvola del visore 3D (postproduzione.py) e' a blocchi base64 .txt da ~10 MB: dati, non riassunti
+/risultati_prova/**/visore/punti_*.txt
 *.ulg
 *.mp4
 *.bag
@@ -41,3 +43,8 @@ CLAUDE.local.md
 .claude/macchina
 patches/px4/backup/
 /_git_annidati_backup/
+
+# --- ambiente di addestramento (fase 4): modulo compilato e dati generati, si rifanno ---
+addestramento/build/
+addestramento/dati/
+addestramento/modelli/*.pt

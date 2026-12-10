@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>drone_bringup</name>
+  <version>0.1.0</version>
+  <description>Lancio dello stack di volo per drone: ponti Gazebo/PX4, FAST-LIO, ponte della stima e dei comandi; il pianificatore di esplorazione si aggancia qui</description>
+  <maintainer email="fabiofraschetti99@gmail.com">fabio</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>c2x_px4_bridge</exec_depend>
+  <exec_depend>fast_lio</exec_depend>
+  <exec_depend>esploratore</exec_depend>
+  <exec_depend>c2x_msgs</exec_depend>
+  <exec_depend>c2x_description</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -44,6 +44,7 @@
  *    combaciano gia'. Applicare lo scostamento di spawn qui introdurrebbe un
  *    salto pari alla posizione di partenza.
  */
+#include <c2x_px4_bridge/montaggio_lidar.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
@@ -62,6 +63,13 @@ public:
   LioToPx4Bridge() : Node("lio_to_px4_bridge") {
     const std::string px4_ns = this->declare_parameter<std::string>("px4_ns", "");
     const std::string lio_topic = this->declare_parameter<std::string>("lio_topic", "/Odometry");
+    // 3. SI MANDA LA POSA DEL CORPO, non quella del sensore (30 novembre 2026). FAST-LIO stima
+    //    la terna lidar/IMU; col Mid-360 inclinato di 45 gradi passarla com'e' direbbe a EKF2 che
+    //    il drone e' inclinato di 45 gradi. Montaggio dal lancio (vedi montaggio_lidar.hpp).
+    t_montaggio_ = c2x::vettore3(this->declare_parameter<std::vector<double>>(
+        "lidar_offset_body", std::vector<double>{ 0.0, 0.0, 0.25 }), Eigen::Vector3d(0, 0, 0.25));
+    q_montaggio_ = c2x::rotazioneDaGradi(this->declare_parameter<std::vector<double>>(
+        "lidar_rot_body", std::vector<double>{ 0.0, 0.0, 0.0 }));
     // Incertezza dichiarata a EKF2: 0.05 m, coerente con la precisione VERA di
     // FAST-LIO misurata contro la verita' di Gazebo (2-9 cm in volo).
     //
@@ -209,13 +217,23 @@ private:
     ev.timestamp = ora_us;
     ev.timestamp_sample = ora_us;
 
+    // Posa del CORPO dalla posa del sensore (nota 3 nel costruttore).
+    Eigen::Vector3d p;
+    Eigen::Quaterniond q_enu;
+    {
+      const auto& ps = lio.pose.pose.position;
+      const auto& qs = lio.pose.pose.orientation;
+      c2x::corpoDaSensore(Eigen::Vector3d(ps.x, ps.y, ps.z),
+          Eigen::Quaterniond(qs.w, qs.x, qs.y, qs.z).normalized(), t_montaggio_, q_montaggio_,
+          p, q_enu);
+    }
+
     // ENU (convenzione ROS) -> NED (convenzione PX4): per la POSIZIONE si
     // scambiano x e y e si inverte z. Per l'assetto serve altro, vedi sotto.
-    const auto& p = lio.pose.pose.position;
     ev.pose_frame = px4_msgs::msg::VehicleOdometry::POSE_FRAME_NED;
-    ev.position[0] = static_cast<float>(p.y);
-    ev.position[1] = static_cast<float>(p.x);
-    ev.position[2] = static_cast<float>(-p.z);
+    ev.position[0] = static_cast<float>(p.y());
+    ev.position[1] = static_cast<float>(p.x());
+    ev.position[2] = static_cast<float>(-p.z());
 
     // ASSETTO: qui NON vale la regola della posizione.
     //
@@ -243,8 +261,6 @@ private:
     static const double kS = 0.70710678118654752;
     static const Eigen::Quaterniond kQmondo(0.0, kS, kS, 0.0);   // (w,x,y,z)
     static const Eigen::Quaterniond kQcorpo(0.0, 1.0, 0.0, 0.0);
-    const auto& q = lio.pose.pose.orientation;
-    const Eigen::Quaterniond q_enu(q.w, q.x, q.y, q.z);
     const Eigen::Quaterniond q_ned = kQmondo * q_enu * kQcorpo;
     ev.q[0] = static_cast<float>(q_ned.w());
     ev.q[1] = static_cast<float>(q_ned.x());
@@ -280,7 +296,7 @@ private:
     // La soglia sale a 5 m/s: il velivolo ha toccato 2.3 m/s veri, quindi 3 era
     // troppo vicino al normale, mentre una divergenza vera fa decine di m/s.
     const rclcpp::Time t_msg(lio.header.stamp, RCL_ROS_TIME);
-    Eigen::Vector3d p_enu(p.x, p.y, p.z);
+    const Eigen::Vector3d p_enu = p;
     if (prec_valida_) {
       const double dt = (t_msg - prec_t_).seconds();
       if (dt > 0.01 && dt < 1.0) {
@@ -358,6 +374,8 @@ private:
   Eigen::Vector3d prec_pos_ = Eigen::Vector3d::Zero();
   Eigen::Vector3d vel_filtrata_ = Eigen::Vector3d::Zero();
   rclcpp::Time prec_t_{ 0, 0, RCL_ROS_TIME };
+  Eigen::Vector3d t_montaggio_ = Eigen::Vector3d(0.0, 0.0, 0.25);
+  Eigen::Quaterniond q_montaggio_ = Eigen::Quaterniond::Identity();
   uint64_t inviati_ = 0;
   rclcpp::Publisher<px4_msgs::msg::VehicleOdometry>::SharedPtr ev_pub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr lio_sub_;

@@ -1,0 +1,32 @@
+PROVA 0.5 cm CONTRO 2 cm (10 dicembre 2026, sera, pc-frasco)
+Domanda dell'utente: "non si potrebbe aumentare la precisione dei voxel da 2 cm a 0.5 cm?"
+
+Script: ros2_ws/scripts/confronto_voxel_fine.py <run> <fotogramma> <uscita> [passo]
+  superficie del volo (rel_mappa3d_1_1/mappa_realistica.ply) campionata ogni 5 mm nella zona vista
+  dal fotogramma e da una vista nuova (1.2 m a destra, 0.5 m su), colorata dalle foto come
+  postproduzione.py, contro i voxel del lidar a 2 cm (grezzi/punti.npz) colorati allo stesso modo;
+  disegno a splat quadrati con z-buffer. 40 s per una zona di 88 m2 (2.2 M punti fini, 0.3 M voxel).
+Run: 2026-12-10_2006_parco_lio_v2.0 (unico mondo con texture), fotogramma 282 (auto bianca da ~1 m).
+Immagini (solo su pc-frasco): confronto_f282.jpg = foto vera | voxel 2 cm | superficie 5 mm | vista
+nuova 2 cm | vista nuova 5 mm, sotto il dettaglio del fanale a 1:1. foto_cubicle_office.jpg e
+foto_parco.jpg = 24 fotogrammi di ciascuna run.
+
+RISULTATI
+- GEOMETRIA: 0.5 cm non ha senso sui punti del lidar: rumore simulato 1 cm (model.sdf), Mid-360 vero
+  2-3 cm; gia' a 2 cm le pareti sono spesse 2-3 punti (cubicle: 14.5 M voxel su 2492 m2 di
+  superficie). La superficie (Poisson + Taubin) fa la media: forma entro 0.7 cm in office_small.
+- COLORE: un pixel della webcam (fx 1418) a 3 m copre 2 mm, quindi il colore a 0.5 cm c'e'. La
+  superficie a 5 mm e' piena e liscia dove i voxel da 2 cm sono a quadretti, MA i colori sono
+  sbavati (rosso del fanale spalmato sulla carrozzeria) e la vista dalla posa del fotogramma e'
+  ruotata di ~10 gradi rispetto alla foto vera.
+- CAUSA PROBABILE dello sbavamento: sfasamento di tempo fra foto e posa. Il fotogramma 282 e' stato
+  scattato in piena imbardata (83-97 gradi/s, IMBARDATA_MAX=1.5): 10 gradi = ~0.1 s, mezzo periodo
+  della webcam a 5 Hz. cam_ritardo in pose.json e' 0.0. Da verificare: tarare il ritardo (massima
+  coerenza fra foto vicine) o scartare per il colore le foto in rotazione veloce. Vale per TUTTE le
+  mappe colorate (anche cubicle_office), non solo per questa prova.
+- MONDI SENZA TEXTURE: cubicle_office, rampe, office_small sono grigi uniformi: li' 0.5 cm sarebbe
+  identico a 2 cm. Solo il parco ha texture (auto, asfalto, giochi, alberi).
+- Cubicle intero a 0.5 cm: ~100 M punti (1.6 GB); meglio una superficie con texture dalle foto
+  (~0.5 cm per pixel di texture, qualche centinaio di MB).
+
+La run 2006 nel parco e' caduta a 154.5 s (vedi CONSEGNE): 593 fotogrammi, mappa parziale.

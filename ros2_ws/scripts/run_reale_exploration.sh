@@ -1,6 +1,8 @@
 #!/bin/bash
-# Missione di esplorazione C2-Explorer sul DRONE VERO (ottobre 2026): lo stesso stack di
-# run_multi_exploration.sh senza simulazione. Un drone solo: Pixhawk collegato al Jetson via
+# Missione di esplorazione sul DRONE VERO (ottobre 2026): lo stesso stack di
+# run_multi_exploration.sh senza simulazione. DAL 30 NOVEMBRE 2026 IL PIANIFICATORE NON C'E'
+# (C2-Explorer tolto, tag git c2x-explorer-finale; il nuovo in PIANO_EPIC_RL.md): NON VOLARE
+# con questo script finche' non e' agganciato e provato in simulazione. Un drone solo: Pixhawk collegato al Jetson via
 # USB (uXRCE-DDS), Livox Mid-360 col suo driver, FAST-LIO, pianificatore.
 #
 #   BOX="xmin,ymin,xmax,ymax" ./scripts/run_reale_exploration.sh [/dev/ttyACM0]
@@ -39,21 +41,30 @@
 #   TEMPO_MAX=240          tetto al tempo di esplorazione [s], poi rientro e atterraggio
 #   TEMPO_VOLO_MAX         tetto all'intero volo [s] (di serie TEMPO_MAX + 180): poi il
 #                          sorvegliante fa atterrare dov'e'
-#   VISITA=0               fase di visita dopo l'esplorazione (1 = si')
 #   GIRO_INIZIALE=0.5      giro di 360 gradi a quota di decollo [rad/s]
 #   PARTENZA_Z=0.20        quota da terra del punto di riferimento del drone appoggiato [m]
-#   LIDAR_POS="0,0,0.10"   posizione del Mid-360 rispetto a quel punto (x avanti, y sinistra,
+#   LIDAR_POS="0.16,0,0.02" posizione del Mid-360 rispetto a quel punto (x avanti, y sinistra,
 #                          z su) [m]. Vanno MISURATE entrambe (LEGGIMI_COLLAUDO.md)
+#   LIDAR_ROT="0,0,0"      rotazione del Mid-360 (rollio,beccheggio,imbardata in gradi): oggi
+#                          dritto; col supporto a 45 gradi 0,45,0
 #   BAUD=921600            velocita' della seriale del Pixhawk
 #   LIVOX_LAUNCH=msg_MID360s_launch.py   launch del driver Livox (il lidar del drone e' un Mid-360S)
 #   MAPPA_REALISTICA=1     mappa 3D: superficie dal lidar, colori dalle foto se FOTO=1
 #   FOTO                   1 = webcam accesa e mappa 3D colorata con le sue foto (novembre 2026);
 #                          di serie 1 sul drone vero se c'e' CAMERA_DEV, 0 in simulazione (con
 #                          FOTO=1 la telecamera del modello simulato). 0 = mappa 3D grigia
-#   CAMERA_DEV=/dev/video0 la webcam USB (cam2image di image_tools, 640x480, solo /dev/videoN)
+#   CAMERA_DEV=/dev/video0 la webcam USB (cam2image di image_tools, solo /dev/videoN)
+#   CAMERA_LARGHEZZA=640 CAMERA_ALTEZZA=480  immagine chiesta alla webcam. Con la TOALLIN 2K
+#                          (16:9, 92 gradi in diagonale) un formato 16:9, es. 1280x720 con
+#                          CAMERA_HFOV=84: un 4:3 la ritaglia e il campo non e' piu' quello
+#   CAMERA_RUOTA=0         90 o -90: webcam montata girata (in verticale, consigliato per la
+#                          TOALLIN: 84 gradi in verticale invece di 54). I fotogrammi si raddrizzano
+#                          prima di usarli (registra_mappa.py --ruota): il segno si sceglie
+#                          guardando un fotogramma salvato (pavimento in basso), e CAMERA_HFOV vale
+#                          dopo la rotazione (53.8 per la TOALLIN)
 #   CAMERA_HZ=30           letture al secondo di cam2image: come la webcam, altrimenti si leggono
 #                          fotogrammi rimasti nel buffer, vecchi anche di 0.1 s
-#   CAMERA_POS="0.10,0,0.05"  obiettivo della webcam rispetto al punto di riferimento del drone
+#   CAMERA_POS="0.16,0,-0.05" obiettivo della webcam rispetto al punto di riferimento del drone
 #                          (x avanti, y sinistra, z su) [m]   } MISURARLE: con valori sbagliati
 #   CAMERA_GIU=0           inclinazione verso il basso [gradi] } i colori finiscono spostati
 #   CAMERA_HFOV=50         campo di vista orizzontale [gradi]  } (si correggono dopo il volo:
@@ -108,10 +119,15 @@ VEL_MAX="${VEL_MAX:-0.3}"
 QUOTA_ZONA="${QUOTA_ZONA:-2.2}"
 TEMPO_MAX="${TEMPO_MAX:-240}"
 TEMPO_VOLO_MAX="${TEMPO_VOLO_MAX:-$((${TEMPO_MAX%.*} + 180))}"
-VISITA="${VISITA:-0}"
 GIRO_INIZIALE="${GIRO_INIZIALE:-0.5}"
 PARTENZA_Z="${PARTENZA_Z:-0.20}"
-LIDAR_POS="${LIDAR_POS:-0,0,0.10}"
+# 1 dicembre 2026: Mid-360 davanti, in piano, centro della cupola 16 cm avanti al Pixhawk e cima
+# 3 cm sopra; centro ottico ~1.1 cm sotto la cima. Col supporto a 45 gradi va rimisurato.
+LIDAR_POS="${LIDAR_POS:-0.16,0,0.02}"
+# Rotazione del Mid-360 sul drone, "rollio,beccheggio,imbardata" in gradi (beccheggio positivo =
+# muso in basso). Oggi il Mid-360S vero e' montato DRITTO; col supporto a 45 gradi del nuovo
+# progetto (PIANO_EPIC_RL.md) sara' 0,45,0. In simulazione (modo sim) vale il modello.
+LIDAR_ROT="${LIDAR_ROT:-0,0,0}"
 BAUD="${BAUD:-921600}"
 LIVOX_LAUNCH="${LIVOX_LAUNCH:-msg_MID360s_launch.py}"
 MAPPA_REALISTICA="${MAPPA_REALISTICA:-1}"
@@ -123,9 +139,14 @@ fi
 # Le foto servono solo alla mappa 3D: senza, niente webcam.
 [ "$MAPPA_REALISTICA" = "1" ] || FOTO=0
 CAMERA_HZ="${CAMERA_HZ:-30}"
-CAMERA_POS="${CAMERA_POS:-0.10,0,0.05}"
+# 1 dicembre 2026: webcam subito sotto il Mid-360 (altezza stimata, da misurare).
+CAMERA_POS="${CAMERA_POS:-0.16,0,-0.05}"
 CAMERA_GIU="${CAMERA_GIU:-0}"
 CAMERA_HFOV="${CAMERA_HFOV:-50}"
+CAMERA_LARGHEZZA="${CAMERA_LARGHEZZA:-640}"
+CAMERA_ALTEZZA="${CAMERA_ALTEZZA:-480}"
+CAMERA_RUOTA="${CAMERA_RUOTA:-0}"
+export CAMERA_LARGHEZZA CAMERA_ALTEZZA CAMERA_RUOTA   # anche per lo strato foto del pianificatore
 CAMERA_RITARDO="${CAMERA_RITARDO:-0.05}"
 DAL_COLLAUDO="${DAL_COLLAUDO:-0}"
 RECINTO_VIRTUALE="${RECINTO_VIRTUALE:-0}"
@@ -248,7 +269,7 @@ archivia_run() {
   {
     echo "inizio:          $(date -d "@$RUN_T0" '+%Y-%m-%d %H:%M:%S')"
     echo "fine:            $(date '+%Y-%m-%d %H:%M:%S')"
-    echo "comando:         BOX=\"$BOX\" VEL_MAX=$VEL_MAX QUOTA_ZONA=$QUOTA_ZONA TEMPO_MAX=$TEMPO_MAX TEMPO_VOLO_MAX=$TEMPO_VOLO_MAX VISITA=$VISITA GIRO_INIZIALE=$GIRO_INIZIALE PARTENZA_Z=$PARTENZA_Z LIDAR_POS=\"$LIDAR_POS\" MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO$([ "$FOTO" = 1 ] && [ "$MODO" = reale ] && echo " CAMERA_DEV=$CAMERA_DEV CAMERA_HZ=$CAMERA_HZ CAMERA_POS=\"$CAMERA_POS\" CAMERA_GIU=$CAMERA_GIU CAMERA_HFOV=$CAMERA_HFOV CAMERA_RITARDO=$CAMERA_RITARDO")$([ "$DAL_COLLAUDO" = 1 ] && echo " DAL_COLLAUDO=1") RECINTO_VIRTUALE=$RECINTO_VIRTUALE MARGINE_RECINTO=$MARGINE_RECINTO QUOTA_ALLARME=$QUOTA_ALLARME VOXEL_MAPPA=$VOXEL_MAPPA${RITAGLIO_MAPPA:+ RITAGLIO_MAPPA=$RITAGLIO_MAPPA} TAGLIO_MAPPA=$TAGLIO_MAPPA${SALUTE_MIN_AGGANCIATI:+ SALUTE_MIN_AGGANCIATI=$SALUTE_MIN_AGGANCIATI}$([ "$MODO" = reale ] && echo " FAST_LIO_CONFIG=$(basename "$FAST_LIO_CONFIG")")${SIM_RECINTO:+ SIM_RECINTO=$SIM_RECINTO}${SIM_PX4_VEL_MAX:+ SIM_PX4_VEL_MAX=$SIM_PX4_VEL_MAX} ./scripts/run_reale_exploration.sh $([ "$MODO" = sim ] && echo "sim $MONDO_SIM" || echo "$PORTA")"
+    echo "comando:         BOX=\"$BOX\" VEL_MAX=$VEL_MAX QUOTA_ZONA=$QUOTA_ZONA TEMPO_MAX=$TEMPO_MAX TEMPO_VOLO_MAX=$TEMPO_VOLO_MAX GIRO_INIZIALE=$GIRO_INIZIALE PARTENZA_Z=$PARTENZA_Z LIDAR_POS=\"$LIDAR_POS\" LIDAR_ROT=\"$LIDAR_ROT\" MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO$([ "$FOTO" = 1 ] && [ "$MODO" = reale ] && echo " CAMERA_DEV=$CAMERA_DEV CAMERA_HZ=$CAMERA_HZ CAMERA_POS=\"$CAMERA_POS\" CAMERA_GIU=$CAMERA_GIU CAMERA_HFOV=$CAMERA_HFOV CAMERA_LARGHEZZA=$CAMERA_LARGHEZZA CAMERA_ALTEZZA=$CAMERA_ALTEZZA CAMERA_RUOTA=$CAMERA_RUOTA CAMERA_RITARDO=$CAMERA_RITARDO")$([ "$DAL_COLLAUDO" = 1 ] && echo " DAL_COLLAUDO=1") RECINTO_VIRTUALE=$RECINTO_VIRTUALE MARGINE_RECINTO=$MARGINE_RECINTO QUOTA_ALLARME=$QUOTA_ALLARME VOXEL_MAPPA=$VOXEL_MAPPA${RITAGLIO_MAPPA:+ RITAGLIO_MAPPA=$RITAGLIO_MAPPA} TAGLIO_MAPPA=$TAGLIO_MAPPA${SALUTE_MIN_AGGANCIATI:+ SALUTE_MIN_AGGANCIATI=$SALUTE_MIN_AGGANCIATI}$([ "$MODO" = reale ] && echo " FAST_LIO_CONFIG=$(basename "$FAST_LIO_CONFIG")")${SIM_RECINTO:+ SIM_RECINTO=$SIM_RECINTO}${SIM_PX4_VEL_MAX:+ SIM_PX4_VEL_MAX=$SIM_PX4_VEL_MAX} ./scripts/run_reale_exploration.sh $([ "$MODO" = sim ] && echo "sim $MONDO_SIM" || echo "$PORTA")"
     echo "modo:            $([ "$MODO" = sim ] && echo "prova in simulazione ($MONDO_NOME)" || echo "drone vero")"
     echo "esito:           $ESITO"
     echo "esplorazione finita: $(grep -c 'has finished expl' "$LOG_DIR/exploration.log" 2>/dev/null)/1"
@@ -332,7 +353,7 @@ echo "[0/7] Verifiche e configurazione..."
 MIEI="$$"
 p=$$
 while [ -n "$p" ] && [ "$p" -gt 1 ]; do MIEI="$MIEI|$p"; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done
-SCHEMA="fastlio_mapping|exploration_node|c2x_px4_bridge|bin/px4|gz sim|run_multi_exploration\.sh|registra_mappa\.py"
+SCHEMA="fastlio_mapping|esploratore|c2x_px4_bridge|bin/px4|gz sim|run_multi_exploration\.sh|registra_mappa\.py"
 # Agente DDS e driver Livox: con DAL_COLLAUDO=1 sono quelli del collaudo e devono girare
 # (controllati piu' sotto). Il driver conta solo sul drone vero: in simulazione non c'e' un lidar.
 if [ "$MODO" != "reale" ] || [ "$DAL_COLLAUDO" != "1" ]; then
@@ -448,13 +469,12 @@ if ! /usr/bin/python3 "$COLLAUDO_DIR/prepara_reale.py" --box="$BOX" --quota-zona
 fi
 MONDO_CONFIG="$LOG_DIR/mondo/config.yaml"
 
-LAUNCH_COMUNE=(odom_source:=lio drone_num:=1 config_name:="$MONDO_CONFIG" spawn_poses:="$SPAWN_POSES_ARG;"
+LAUNCH_COMUNE=(odom_source:=lio drone_num:=1 zona_config:="$MONDO_CONFIG" spawn_poses:="$SPAWN_POSES_ARG;"
                initial_spin_rate:="$GIRO_INIZIALE" max_vel:="$VEL_MAX" max_flight_z:="$MAX_FLIGHT_Z"
-               photo_completion:=false photo_yaw:=false
-               visit_completion:="$([ "$VISITA" = 1 ] && echo true || echo false)"
                recinto_virtuale:="$([ "$RECINTO_VIRTUALE" = 1 ] && echo true || echo false)")
 if [ "$MODO" = "reale" ]; then
-  LAUNCH_COMUNE+=(reale:=true fast_lio_config:="$FAST_LIO_CONFIG" lidar_offset:="$LIDAR_POS")
+  LAUNCH_COMUNE+=(reale:=true fast_lio_config:="$FAST_LIO_CONFIG" lidar_offset:="$LIDAR_POS"
+                  lidar_rot:="$LIDAR_ROT")
 
   if [ "$DAL_COLLAUDO" = "1" ]; then
     # Fase 8 del collaudo: l'agente gia' collegato resta quello (riavviato, a volte PX4 non
@@ -483,7 +503,7 @@ if [ "$MODO" = "reale" ]; then
 
   # ---------------------------------------------------------- [3] stima
   echo "[3/7] Stima: FAST-LIO sul Mid-360 e ponte verso PX4..."
-  avvia stima "$LOG_DIR/stima.log" ros2 launch exploration_manager multi_drone_exploration.launch.py \
+  avvia stima "$LOG_DIR/stima.log" ros2 launch drone_bringup esplorazione.launch.py \
     "${LAUNCH_COMUNE[@]}" parte:=stima
   sleep 5
   vivo stima || { echo "ERRORE: la stima si e' fermata:"; tail -5 "$LOG_DIR/stima.log"; exit 1; }
@@ -497,7 +517,7 @@ if [ "$MODO" = "reale" ]; then
     # (InvalidParameterTypeException), e la missione si ferma ai controlli a terra (8 nov).
     FREQ_CAM=$(/usr/bin/python3 -c 'import sys; print(float(sys.argv[1]))' "$CAMERA_HZ")
     avvia camera "$LOG_DIR/camera.log" ros2 run image_tools cam2image --ros-args \
-      -p device_id:="$N_CAM" -p width:=640 -p height:=480 -p frequency:="$FREQ_CAM" \
+      -p device_id:="$N_CAM" -p width:="$CAMERA_LARGHEZZA" -p height:="$CAMERA_ALTEZZA" -p frequency:="$FREQ_CAM" \
       -p reliability:=best_effort -p frame_id:=telecamera -r image:=/camera/image_raw
     sleep 2
     vivo camera || { echo "ERRORE: cam2image si e' fermato:"; tail -5 "$LOG_DIR/camera.log"; exit 1; }
@@ -547,7 +567,8 @@ print(f'{b[0]-m+p[0]:.2f},{b[1]-m+p[1]:.2f},{b[2]+m+p[0]:.2f},{b[3]+m+p[1]:.2f}'
   if [ "$MODO" = "reale" ]; then
     REG+=(--reale --lidar_offset="$LIDAR_POS")
     [ "$FOTO" = "1" ] && REG+=(--foto --camera_topic /camera/image_raw --cam_pos="$CAMERA_POS"
-                               --cam_giu "$CAMERA_GIU" --cam_hfov "$CAMERA_HFOV" --cam_ritardo "$CAMERA_RITARDO")
+                               --cam_giu "$CAMERA_GIU" --cam_hfov "$CAMERA_HFOV" --cam_ritardo "$CAMERA_RITARDO"
+                               --ruota "$CAMERA_RUOTA")
   else
     REG+=(--tempo_sim)
     [ "$FOTO" = "1" ] && REG+=(--foto --world "$MONDO_NOME")
@@ -561,7 +582,7 @@ ESITO="missione avviata"
 # 3 s di ritardo: il sorvegliante (piu' sotto) deve gia' ricevere stima e stato di PX4
 # quando il ponte dei comandi arma.
 avvia missione "$LOG_DIR/exploration.log" bash -c 'sleep 3; exec "$@"' _ \
-  ros2 launch exploration_manager multi_drone_exploration.launch.py "${LAUNCH_COMUNE[@]}" parte:=missione
+  ros2 launch drone_bringup esplorazione.launch.py "${LAUNCH_COMUNE[@]}" parte:=missione
 
 # Il via all'esplorazione, in sottofondo: quando il drone dichiara di essere pronto (decollo
 # e giro conclusi, mappa e frontiere viste) si pubblica il trigger, come in

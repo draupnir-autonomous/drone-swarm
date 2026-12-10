@@ -11,6 +11,7 @@
  * px4_ns parameter while the ROS side stays relative and picks up this node's
  * own /drone_N namespace.
  */
+#include <c2x_px4_bridge/montaggio_lidar.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <px4_ros_com/frame_transforms.h>
 #include <nav_msgs/msg/odometry.hpp>
@@ -55,6 +56,12 @@ public:
     px4_topic_ = px4_ns + "/fmu/out/vehicle_odometry";
     sorgente_ = this->declare_parameter<std::string>("odom_source", "px4");
     const std::string lio_topic = this->declare_parameter<std::string>("lio_topic", "/Odometry");
+    // Montaggio del lidar/IMU sul corpo (vedi montaggio_lidar.hpp): FAST-LIO stima la posa del
+    // sensore, qui si pubblica quella del corpo. Li passa il lancio, letti dal modello.
+    t_montaggio_ = c2x::vettore3(this->declare_parameter<std::vector<double>>(
+        "lidar_offset_body", std::vector<double>{ 0.0, 0.0, 0.25 }), Eigen::Vector3d(0, 0, 0.25));
+    q_montaggio_ = c2x::rotazioneDaGradi(this->declare_parameter<std::vector<double>>(
+        "lidar_rot_body", std::vector<double>{ 0.0, 0.0, 0.0 }));
 
     if (sorgente_ == "lio") {
       // Coda profonda e affidabile: FAST-LIO pubblica a 10 Hz e ogni messaggio
@@ -118,9 +125,12 @@ private:
     const auto& q = lio.pose.pose.orientation;
     const auto& v = lio.twist.twist.linear;
 
-    Eigen::Vector3d pos(p.x, p.y, p.z);
+    Eigen::Vector3d pos;
     Eigen::Vector3d vel(v.x, v.y, v.z);
-    Eigen::Quaterniond rot(q.w, q.x, q.y, q.z);
+    Eigen::Quaterniond rot;
+    // Dal sensore al corpo PRIMA di derivare la velocita': cosi' e' quella del corpo.
+    c2x::corpoDaSensore(Eigen::Vector3d(p.x, p.y, p.z),
+        Eigen::Quaterniond(q.w, q.x, q.y, q.z).normalized(), t_montaggio_, q_montaggio_, pos, rot);
 
     // VELOCITA' DERIVATA DALLE POSIZIONI: FAST-LIO non la pubblica.
     //
@@ -262,6 +272,8 @@ private:
   Eigen::Vector3d lio_vel_filtrata_ = Eigen::Vector3d::Zero();
   rclcpp::Time lio_prec_t_{ 0, 0, RCL_ROS_TIME };
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr lio_odom_sub_;
+  Eigen::Vector3d t_montaggio_ = Eigen::Vector3d(0.0, 0.0, 0.25);
+  Eigen::Quaterniond q_montaggio_ = Eigen::Quaterniond::Identity();
   double spawn_x_ = 0.0, spawn_y_ = 0.0, spawn_z_ = 0.0, spawn_yaw_ = 0.0;
   Eigen::Quaterniond spawn_rot_ = Eigen::Quaterniond::Identity();
   Eigen::Vector3d spawn_trans_ = Eigen::Vector3d::Zero();

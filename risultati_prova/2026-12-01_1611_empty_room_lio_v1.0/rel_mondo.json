@@ -1,0 +1,19 @@
+{
+ "nome": "empty_room",
+ "origine": "/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/empty_room.sdf",
+ "droni": 1,
+ "tarato": true,
+ "zona": [
+  -9.8,
+  -9.8,
+  9.8,
+  9.8
+ ],
+ "quota_zona": 2.6,
+ "partenze": [
+  "0.000,-4.000,0.227,0,0,0.0000"
+ ],
+ "avvisi": [],
+ "sdf": "/tmp/c2x_run_multi/mondo/empty_room.sdf",
+ "config": "/tmp/c2x_run_multi/mondo/config.yaml"
+}

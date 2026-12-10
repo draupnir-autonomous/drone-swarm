@@ -110,7 +110,7 @@ if [ "$COMPILA" = 1 ]; then
     cd ros2_ws
     set +u; source /opt/ros/jazzy/setup.bash; set -u
     colcon build --symlink-install --continue-on-error --parallel-workers "$JOBS" \
-      --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_SOPHUS_TESTS=OFF -DBUILD_SOPHUS_EXAMPLES=OFF
+      --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
     python3 scripts/percorsi_relativi.py || true
   )
 fi

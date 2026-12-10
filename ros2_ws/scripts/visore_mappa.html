@@ -1,0 +1,603 @@
+<meta charset="utf-8">
+<title>{{TITOLO}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Strumento di volo: scena a tutto schermo, scheda del volo in alto a sinistra, comandi in basso.
+   Un solo aspetto scuro, scelto apposta: una nuvola di punti si legge meglio sul buio. */
+:root {
+  --notte: #090d13;
+  --notte-alta: #132030;
+  --vetro: rgba(12, 19, 28, 0.84);
+  --vetro-forte: rgba(18, 28, 40, 0.94);
+  --bordo: rgba(141, 176, 205, 0.18);
+  --testo: #e7edf3;
+  --tenue: #8ea2b4;
+  --ambra: #ffb44c;
+  --ciano: #5ccfe2;
+  --rosso: #ff6a3d;
+  --f-titolo: 'Chakra Petch', 'IBM Plex Sans', system-ui, sans-serif;
+  --f-testo: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-dati: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; overflow: hidden; background: var(--notte); color: var(--testo);
+  font-family: var(--f-testo); font-size: 14px;
+}
+#scena { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+
+.scheda {
+  position: fixed; top: calc(16px + env(safe-area-inset-top, 0px)); left: 16px;
+  width: min(330px, calc(100vw - 32px)); padding: 14px 16px 12px;
+  background: var(--vetro); border: 1px solid var(--bordo); border-radius: 10px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  display: grid; gap: 10px;
+}
+.occhiello {
+  font: 500 11px/1 var(--f-dati); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambra);
+}
+.scheda h1 {
+  margin: 0; font: 600 22px/1.1 var(--f-titolo); letter-spacing: 0.01em; text-wrap: balance;
+}
+.sotto { margin: 0; color: var(--tenue); font-size: 12.5px; line-height: 1.4; }
+.cifre {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px;
+  margin: 2px 0 0; padding: 10px 0 0; border-top: 1px solid var(--bordo);
+}
+.cifre div { min-width: 0; }
+.cifre dt { font: 500 10.5px/1.2 var(--f-dati); letter-spacing: 0.08em; text-transform: uppercase; color: var(--tenue); }
+.cifre dd {
+  margin: 3px 0 0; font: 600 17px/1.1 var(--f-titolo); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.cifre dd small { font: 400 11px var(--f-dati); color: var(--tenue); margin-left: 2px; }
+.webcam { margin: 0; font: 400 11.5px/1.4 var(--f-dati); color: var(--tenue); }
+
+.comandi {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: min(980px, calc(100vw - 32px));
+  background: var(--vetro); border: 1px solid var(--bordo); border-radius: 10px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+}
+.gruppo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.etichetta { font: 500 10.5px/1 var(--f-dati); letter-spacing: 0.1em; text-transform: uppercase; color: var(--tenue); }
+.segmenti { display: inline-flex; border: 1px solid var(--bordo); border-radius: 7px; overflow: hidden; }
+.segmenti button { border: 0; border-radius: 0; }
+.segmenti button + button { border-left: 1px solid var(--bordo); }
+button {
+  font: 500 13px/1 var(--f-testo); color: var(--testo); background: transparent;
+  border: 1px solid var(--bordo); border-radius: 7px; padding: 8px 11px; cursor: pointer;
+}
+button:hover { background: rgba(141, 176, 205, 0.10); }
+button[aria-pressed="true"] { background: rgba(255, 180, 76, 0.16); color: var(--ambra); }
+button.principale { background: var(--ambra); color: #1d1406; border-color: transparent; font-weight: 600; }
+button.principale:hover { background: #ffc46e; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ciano); outline-offset: 2px; }
+input[type="range"] { width: 110px; accent-color: var(--ambra); }
+.valore { font: 400 12px var(--f-dati); color: var(--tenue); min-width: 46px; font-variant-numeric: tabular-nums; }
+.spinta { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+.legenda {
+  position: fixed; right: 16px; top: calc(16px + env(safe-area-inset-top, 0px));
+  background: var(--vetro); border: 1px solid var(--bordo); border-radius: 10px; padding: 10px 12px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  display: grid; gap: 7px; font-size: 12.5px; max-width: 230px;
+}
+.voce { display: flex; align-items: center; gap: 8px; }
+.punto { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.rampa { height: 8px; border-radius: 4px; width: 180px; max-width: 100%;
+  background: linear-gradient(90deg, #30123b, #4662d7, #36aaf9, #1ae4b6, #72fe5e, #c8ef34, #faba39, #f66b19, #ca2a04); }
+.rampa-cifre { display: flex; justify-content: space-between; font: 400 11px var(--f-dati); color: var(--tenue); }
+
+.carico {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 32px)); text-align: center; display: grid; gap: 10px;
+  background: var(--vetro-forte); border: 1px solid var(--bordo); border-radius: 10px; padding: 18px 20px;
+}
+.carico p { margin: 0; font: 500 13px var(--f-dati); color: var(--tenue); }
+.barra { height: 4px; background: rgba(141, 176, 205, 0.16); border-radius: 2px; overflow: hidden; }
+.barra i { display: block; height: 100%; width: 0; background: var(--ambra); transition: width 0.25s; }
+.errore { color: var(--rosso); }
+.fissa { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--notte); }
+
+@media (max-width: 720px) {
+  .scheda { width: calc(100vw - 32px); padding: 10px 12px; gap: 6px; }
+  .scheda h1 { font-size: 18px; }
+  .sotto, .webcam { display: none; }
+  .cifre dd { font-size: 15px; }
+  .legenda { display: none; }
+  .comandi { gap: 8px 10px; padding: 8px 10px; }
+  .spinta { margin-left: 0; }
+  input[type="range"] { width: 84px; }
+}
+@media (prefers-reduced-motion: reduce) { .barra i { transition: none; } }
+</style>
+
+<canvas id="scena" aria-label="Nuvola di punti 3D del volo"></canvas>
+<img class="fissa" id="fissa" src="anteprima.png" alt="Vista fissa della nuvola di punti del volo" hidden>
+
+<section class="scheda" aria-label="Dati del volo">
+  <span class="occhiello" id="occhiello">Volo autonomo · lidar e webcam</span>
+  <h1 id="titolo">Mappa del volo</h1>
+  <p class="sotto" id="sotto">Ogni punto è un ritorno del lidar a 2 cm, colorato dalle foto della webcam che lo vedevano senza ostacoli in mezzo.</p>
+  <dl class="cifre">
+    <div><dt>Esplorazione</dt><dd id="c-tempo">–</dd></div>
+    <div><dt>Strada</dt><dd id="c-strada">–</dd></div>
+    <div><dt>Punti</dt><dd id="c-punti">–</dd></div>
+    <div><dt>Con foto</dt><dd id="c-foto">–</dd></div>
+    <div><dt>Fotogrammi</dt><dd id="c-fotogrammi">–</dd></div>
+    <div><dt>Nel visore</dt><dd id="c-visore">–</dd></div>
+  </dl>
+  <p class="webcam" id="webcam"></p>
+</section>
+
+<aside class="legenda" id="legenda" aria-live="polite"></aside>
+
+<div class="carico" id="carico" role="status">
+  <p id="carico-testo">Carico la nuvola…</p>
+  <div class="barra"><i id="carico-barra"></i></div>
+</div>
+
+<nav class="comandi" aria-label="Comandi del visore">
+  <div class="gruppo">
+    <span class="etichetta" id="et-colori">Colori</span>
+    <div class="segmenti" role="group" aria-labelledby="et-colori">
+      <button id="modo-foto" aria-pressed="true">Foto</button>
+      <button id="modo-quota" aria-pressed="false">Quota</button>
+      <button id="modo-copertura" aria-pressed="false">Copertura</button>
+    </div>
+  </div>
+  <div class="gruppo">
+    <label class="etichetta" for="dimensione">Punti</label>
+    <input type="range" id="dimensione" min="0.015" max="0.1" step="0.005" value="0.045">
+  </div>
+  <div class="gruppo">
+    <label class="etichetta" for="taglio">Taglio</label>
+    <input type="range" id="taglio" min="0" max="1" step="0.01" value="0.9">
+    <span class="valore" id="taglio-valore">–</span>
+  </div>
+  <div class="gruppo">
+    <button id="t-traiettoria" aria-pressed="true">Traiettoria</button>
+    <button id="t-ombre" aria-pressed="true">Ombre</button>
+    <button id="t-ruota" aria-pressed="false">Ruota</button>
+  </div>
+  <div class="spinta">
+    <button id="v-alto">Dall'alto</button>
+    <button id="v-prospettiva">Prospettiva</button>
+    <button id="vola" class="principale">Vola il percorso</button>
+  </div>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+function mostraErrore(testo) {
+  const box = document.getElementById('carico');
+  const p = document.getElementById('carico-testo');
+  if (!box || !p) return;
+  box.hidden = false;
+  p.textContent = 'La scena 3D si è fermata: ' + testo;
+  p.classList.add('errore');
+}
+window.addEventListener('error', (e) => mostraErrore(e.message || 'errore sconosciuto'));
+if (location.hash === '#prova') {   // immagini di controllo: anche gli avvisi di three.js nella pagina
+  const avvisi = [];
+  for (const k of ['error', 'warn']) {
+    const orig = console[k].bind(console);
+    console[k] = (...a) => { avvisi.push(a.map(String).join(' ').slice(0, 300)); orig(...a);
+      const d = document.getElementById('prova-avvisi') || Object.assign(document.createElement('pre'),
+        { id: 'prova-avvisi', style: 'position:fixed;left:16px;top:300px;max-width:60vw;white-space:pre-wrap;color:#ff6a3d;font:11px monospace;z-index:9' });
+      d.textContent = avvisi.join('\n'); document.body.appendChild(d); };
+  }
+}
+window.addEventListener('unhandledrejection', (e) => mostraErrore((e.reason && e.reason.message) || String(e.reason)));
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n, d = 0) => n.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const ridotto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let mappa;
+  try {
+    mappa = await (await fetch('mappa.json')).json();
+  } catch (e) {
+    $('carico-testo').textContent = 'Dati della mappa non trovati (mappa.json accanto alla pagina).';
+    $('carico-testo').classList.add('errore');
+    return;
+  }
+
+  // --- scheda del volo
+  const mondo = (mappa.mondo || 'mappa').replace(/_/g, ' ');
+  $('titolo').textContent = mondo.charAt(0).toUpperCase() + mondo.slice(1);
+  $('occhiello').textContent = `Volo del ${mappa.data || ''} alle ${mappa.ora || ''}`.trim();
+  if (mappa.esplorazione_s) $('c-tempo').innerHTML = `${fmt(mappa.esplorazione_s, 0)}<small>s</small>`;
+  $('c-strada').innerHTML = `${fmt(mappa.strada_m || 0, 0)}<small>m</small>`;
+  $('c-punti').innerHTML = `${fmt(mappa.punti_totali / 1e6, 1)}<small>M</small>`;
+  $('c-foto').innerHTML = `${fmt(100 * mappa.fotografati, 1)}<small>%</small>`;
+  $('c-fotogrammi').textContent = fmt(mappa.fotogrammi || 0);
+  $('c-visore').innerHTML = `${fmt(mappa.punti_visore / 1e6, 1)}<small>M</small>`;
+  if (mappa.webcam && mappa.webcam.larghezza) {
+    const w = mappa.webcam;
+    $('webcam').textContent = `Webcam ${w.larghezza}×${w.altezza}, ${fmt(w.campo_orizzontale_gradi || 0, 1)}° in orizzontale` +
+      (w.altezza > w.larghezza ? ', montata in verticale' : '');
+  }
+
+  // --- scena
+  const tela = $('scena');
+  let avviato = false;
+  let renderer;
+  try {
+    // #prova: il disegno resta nel canvas, per le immagini di controllo (Chrome senza finestra)
+    renderer = new THREE.WebGLRenderer({ canvas: tela, antialias: false, powerPreference: 'high-performance',
+                                         preserveDrawingBuffer: location.hash === '#prova' });
+  } catch (e) {
+    // Senza WebGL (pannelli integrati, accelerazione grafica spenta): la vista fissa della nuvola
+    $('fissa').hidden = false;
+    $('scena').hidden = true;
+    document.querySelector('.comandi').hidden = true;
+    $('carico-testo').textContent = 'Vista fissa: questo browser non ha WebGL attivo. Per la 3D aprila in Chrome o Firefox con l\'accelerazione grafica.';
+    $('carico-barra').parentElement.hidden = true;
+    $('carico').style.top = 'auto';
+    $('carico').style.bottom = '16px';
+    $('carico').style.transform = 'translateX(-50%)';
+    return;
+  }
+  // Grafica software (SwiftShader, llvmpipe): meno punti e niente schermo ad alta densita', per
+  // restare fluidi; le cifre della scheda restano quelle della nuvola intera.
+  let software = false;
+  try {
+    const gl0 = renderer.getContext();
+    const info = gl0.getExtension('WEBGL_debug_renderer_info');
+    const nome = info ? gl0.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl0.getParameter(gl0.RENDERER);
+    software = /swiftshader|llvmpipe|software|softpipe/i.test(String(nome));
+  } catch (e) { software = false; }
+  const pr = software ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+  renderer.setPixelRatio(pr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  const webgl2 = renderer.capabilities.isWebGL2;
+
+  const bmin = new THREE.Vector3(...mappa.minimo), bmax = new THREE.Vector3(...mappa.massimo);
+  const bsize = bmax.clone().sub(bmin);
+  const centro = bmin.clone().add(bmax).multiplyScalar(0.5);
+  const estensione = Math.max(bsize.x, bsize.y);
+  const traiettoria = (mappa.traiettoria || []).map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  const partenza = traiettoria.length ? traiettoria[0] : centro.clone();
+
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
+  camera.up.set(0, 0, 1);
+  const controlli = new THREE.OrbitControls(camera, tela);
+  controlli.enableDamping = true;
+  controlli.dampingFactor = 0.08;
+  controlli.autoRotateSpeed = 0.6;
+  controlli.target.copy(centro);
+
+  function vista(tipo) {
+    if (tipo === 'alto') {
+      camera.position.set(centro.x, centro.y - 0.01, centro.z + estensione * 1.25);
+    } else {
+      camera.position.set(centro.x - estensione * 0.78, centro.y - estensione * 1.0, centro.z + estensione * 0.78);
+    }
+    controlli.target.copy(centro);
+    controlli.update();
+  }
+  vista('prospettiva');
+
+  const zTetto = bmax.z;
+  const uniformi = {
+    bmin: { value: bmin }, bsize: { value: bsize },
+    uSize: { value: 0.045 }, uScale: { value: 1 },
+    uClip: { value: bmin.z + 0.9 * bsize.z }, uModo: { value: 0 },
+    uZmin: { value: bmin.z }, uZmax: { value: bmax.z },
+    uReveal: { value: ridotto ? 1e6 : 0.0 }, uOrigine: { value: partenza },
+  };
+  const materiale = new THREE.ShaderMaterial({
+    uniforms: uniformi,
+    vertexShader: `
+      attribute vec4 rgbf;
+      uniform vec3 bmin; uniform vec3 bsize; uniform float uSize; uniform float uScale;
+      uniform float uClip; uniform int uModo; uniform float uZmin; uniform float uZmax;
+      uniform float uReveal; uniform vec3 uOrigine;
+      varying vec3 vCol;
+      vec3 turbo(float x) {
+        const vec4 r4 = vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234);
+        const vec4 g4 = vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333);
+        const vec4 b4 = vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771);
+        const vec2 r2 = vec2(-152.94239396, 59.28637943);
+        const vec2 g2 = vec2(4.27729857, 2.82956604);
+        const vec2 b2 = vec2(-89.90310912, 27.34824973);
+        vec4 v4 = vec4(1.0, x, x * x, x * x * x);
+        vec2 v2 = v4.zw * v4.z;
+        return vec3(dot(v4, r4) + dot(v2, r2), dot(v4, g4) + dot(v2, g2), dot(v4, b4) + dot(v2, b2));
+      }
+      void main() {
+        vec3 p = bmin + position * bsize;
+        float rd = distance(p.xy, uOrigine.xy);
+        if (p.z > uClip || rd > uReveal) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(uSize * uScale / -mv.z, 1.0, 16.0);
+        float fotografato = step(0.002, rgbf.a);
+        // bordo dell'onda d'apertura: un filo ambra
+        float fronte = smoothstep(0.6, 0.0, uReveal - rd) * step(rd, uReveal);
+        if (uModo == 1) {
+          vCol = clamp(turbo(clamp((p.z - uZmin) / max(uZmax - uZmin, 0.01), 0.0, 1.0)), 0.0, 1.0);
+        } else if (uModo == 2) {
+          float l = dot(rgbf.rgb, vec3(0.299, 0.587, 0.114));
+          vCol = fotografato > 0.5 ? vec3(0.22 + 0.55 * l) * vec3(0.86, 0.93, 1.0) : vec3(1.0, 0.42, 0.24);
+        } else {
+          vCol = fotografato > 0.5 ? rgbf.rgb : vec3(0.36, 0.81, 0.89) * 0.5;
+        }
+        vCol = mix(vCol, vec3(1.0, 0.71, 0.30), fronte);
+      }`,
+    fragmentShader: `
+      varying vec3 vCol;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        if (dot(c, c) > 1.0) discard;
+        gl_FragColor = vec4(vCol, 1.0);
+      }`,
+  });
+
+  const scena = new THREE.Scene();
+  const sopra = new THREE.Scene();          // traiettoria e drone, disegnati sopra la nuvola
+
+  // --- ombreggiatura "eye-dome" (come nei visori di nuvole lidar): dalla texture di profondita' del
+  // bersaglio (WebGL2), la profondita' logaritmica di ogni pixel contro quella degli 8 vicini. Prima
+  // la profondita' stava nell'alfa di un bersaglio a virgola mobile, che non tutte le schede sanno
+  // disegnare (nero ovunque con la grafica software).
+  let bersaglio = null;
+  const scenaQuadro = new THREE.Scene();
+  const cameraQuadro = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const edl = new THREE.ShaderMaterial({
+    uniforms: {
+      tCol: { value: null }, tProf: { value: null }, uVicino: { value: camera.near }, uLontano: { value: camera.far },
+      uRes: { value: new THREE.Vector2() }, uForza: { value: 1.1 }, uRaggio: { value: 1.4 },
+      uFondoA: { value: new THREE.Color(0x15253a) }, uFondoB: { value: new THREE.Color(0x06090e) },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tCol; uniform sampler2D tProf; uniform float uVicino; uniform float uLontano;
+      uniform vec2 uRes; uniform float uForza; uniform float uRaggio;
+      uniform vec3 uFondoA; uniform vec3 uFondoB; varying vec2 vUv;
+      // log2 della distanza dalla camera; 0 = sfondo
+      float prof(vec2 uv) {
+        float z = texture2D(tProf, uv).x;
+        if (z >= 1.0) return 0.0;
+        float zn = z * 2.0 - 1.0;
+        float lin = 2.0 * uVicino * uLontano / (uLontano + uVicino - zn * (uLontano - uVicino));
+        return log2(max(lin, 0.001)) + 12.0;
+      }
+      void main() {
+        vec3 fondo = mix(uFondoB, uFondoA, pow(vUv.y, 1.4));
+        float d = prof(vUv);
+        if (d <= 0.0) { gl_FragColor = vec4(fondo, 1.0); return; }
+        vec3 c = texture2D(tCol, vUv).rgb;
+        float somma = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = 6.2831853 * float(i) / 8.0;
+          float n = prof(vUv + uRaggio * vec2(cos(a), sin(a)) / uRes);
+          somma += (n <= 0.0) ? 0.35 : max(0.0, d - n);
+        }
+        float ombra = exp(-somma * uForza);
+        gl_FragColor = vec4(c * ombra, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  scenaQuadro.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), edl));
+  let ombre = webgl2;
+  if (!webgl2) $('t-ombre').setAttribute('aria-pressed', 'false');
+
+  function dimensiona() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    uniformi.uScale.value = (h * pr) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    if (webgl2) {
+      if (bersaglio) bersaglio.dispose();
+      bersaglio = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
+        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true,
+      });
+      bersaglio.depthTexture = new THREE.DepthTexture(Math.floor(w * pr), Math.floor(h * pr));
+      bersaglio.depthTexture.type = THREE.UnsignedIntType;
+      edl.uniforms.tCol.value = bersaglio.texture;
+      edl.uniforms.tProf.value = bersaglio.depthTexture;
+      edl.uniforms.uRes.value.set(w * pr, h * pr);
+    }
+    // la tela si svuota quando cambia dimensione: si ridisegna subito, senza aspettare il fotogramma
+    if (avviato) disegna(performance.now(), true);
+  }
+  dimensiona();
+  window.addEventListener('resize', dimensiona);
+
+  // --- traiettoria
+  let linea = null, curva = null, lunghezzaCurva = 0;
+  if (traiettoria.length > 1) {
+    const g = new THREE.BufferGeometry().setFromPoints(traiettoria);
+    linea = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffb44c, transparent: true, opacity: 0.85, depthTest: false }));
+    sopra.add(linea);
+    const radi = traiettoria.filter((_, i) => i % 3 === 0);
+    radi.push(traiettoria[traiettoria.length - 1]);
+    curva = new THREE.CatmullRomCurve3(radi, false, 'centripetal');
+    lunghezzaCurva = curva.getLength();
+  }
+  const drone = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffd28a, depthTest: false }));
+  drone.visible = false;
+  sopra.add(drone);
+  const segnoPartenza = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.45, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffb44c, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
+  segnoPartenza.position.copy(partenza);
+  sopra.add(segnoPartenza);
+
+  // --- legenda
+  function legenda() {
+    const m = uniformi.uModo.value;
+    if (m === 1) {
+      $('legenda').innerHTML = `<span class="etichetta">Quota</span><div class="rampa"></div>
+        <div class="rampa-cifre"><span>${fmt(uniformi.uZmin.value, 1)} m</span><span>${fmt(uniformi.uZmax.value, 1)} m</span></div>`;
+    } else if (m === 2) {
+      $('legenda').innerHTML = `<span class="etichetta">Copertura</span>
+        <div class="voce"><span class="punto" style="background:#c7d3df"></span>fotografato</div>
+        <div class="voce"><span class="punto" style="background:var(--rosso)"></span>senza foto (${fmt(100 * (1 - mappa.fotografati), 1)}%)</div>`;
+    } else {
+      $('legenda').innerHTML = `<span class="etichetta">Colori</span>
+        <div class="voce"><span class="punto" style="background:linear-gradient(135deg,#d9c7a6,#6c8a5a)"></span>dalle foto della webcam</div>
+        <div class="voce"><span class="punto" style="background:var(--ciano)"></span>visto solo dal lidar</div>
+        <div class="voce"><span class="punto" style="background:var(--ambra)"></span>percorso del drone</div>`;
+    }
+  }
+  legenda();
+
+  // --- comandi
+  const modi = { 'modo-foto': 0, 'modo-quota': 1, 'modo-copertura': 2 };
+  Object.keys(modi).forEach((id) => $(id).addEventListener('click', () => {
+    uniformi.uModo.value = modi[id];
+    Object.keys(modi).forEach((k) => $(k).setAttribute('aria-pressed', String(k === id)));
+    legenda();
+  }));
+  $('dimensione').addEventListener('input', (e) => { uniformi.uSize.value = parseFloat(e.target.value); });
+  function taglio() {
+    const f = parseFloat($('taglio').value);
+    uniformi.uClip.value = bmin.z + f * bsize.z + (f >= 1 ? 1 : 0);
+    uniformi.uZmax.value = Math.min(bmax.z, uniformi.uClip.value);
+    $('taglio-valore').textContent = f >= 1 ? 'tutto' : `${fmt(uniformi.uClip.value, 1)} m`;
+    legenda();
+  }
+  $('taglio').addEventListener('input', taglio);
+  taglio();
+  function interruttore(id, fn) {
+    $(id).addEventListener('click', () => {
+      const ora = $(id).getAttribute('aria-pressed') !== 'true';
+      $(id).setAttribute('aria-pressed', String(ora));
+      fn(ora);
+    });
+  }
+  interruttore('t-traiettoria', (on) => { if (linea) linea.visible = on; segnoPartenza.visible = on; });
+  interruttore('t-ombre', (on) => { ombre = on && webgl2; });
+  interruttore('t-ruota', (on) => { controlli.autoRotate = on; });
+  $('v-alto').addEventListener('click', () => { fermaVolo(); vista('alto'); });
+  $('v-prospettiva').addEventListener('click', () => { fermaVolo(); vista('prospettiva'); });
+
+  // --- volo lungo il percorso: la camera segue il drone da dietro e un po' sopra
+  let volo = null;
+  function fermaVolo() {
+    if (!volo) return;
+    volo = null; drone.visible = false; controlli.enabled = true;
+    $('vola').textContent = 'Vola il percorso';
+  }
+  $('vola').addEventListener('click', () => {
+    if (volo) { fermaVolo(); return; }
+    if (!curva) return;
+    volo = { t0: performance.now(), durata: Math.max(30, lunghezzaCurva / 7) * 1000 };
+    controlli.enabled = false; controlli.autoRotate = false;
+    $('t-ruota').setAttribute('aria-pressed', 'false');
+    drone.visible = true;
+    $('vola').textContent = 'Ferma il volo';
+  });
+  const dietro = new THREE.Vector3(), avanti = new THREE.Vector3(), su = new THREE.Vector3(0, 0, 1);
+  function aggiornaVolo(ora) {
+    const u = Math.min(1, (ora - volo.t0) / volo.durata);
+    const p = curva.getPointAt(u);
+    const q = curva.getPointAt(Math.min(1, u + 0.004));
+    drone.position.copy(p);
+    avanti.copy(q).sub(p);
+    if (avanti.lengthSq() < 1e-8) avanti.set(1, 0, 0);
+    avanti.z = 0; avanti.normalize();
+    dietro.copy(p).addScaledVector(avanti, -1.6).addScaledVector(su, 0.75);
+    camera.position.lerp(dietro, 0.08);
+    const guarda = p.clone().addScaledVector(avanti, 1.5);
+    controlli.target.lerp(guarda, 0.12);
+    camera.lookAt(controlli.target);
+    if (u >= 1) { fermaVolo(); controlli.update(); }
+  }
+
+  // --- caricamento a blocchi: la nuvola compare man mano
+  let caricati = 0;
+  const blocchi = software ? mappa.blocchi.slice(0, 2) : mappa.blocchi;
+  const totale = blocchi.reduce((a, b) => a + b.n, 0);
+  if (software) {
+    $('c-visore').innerHTML = `${fmt(totale / 1e6, 1)}<small>M</small>`;
+    uniformi.uSize.value = 0.06;
+    $('dimensione').value = '0.06';
+  }
+  let inizioOnda = null;
+  for (const b of blocchi) {
+    try {
+      const risposta = await fetch(b.file);
+      if (!risposta.ok) throw new Error(String(risposta.status));
+      let buf;
+      if (b.file.endsWith('.txt')) {          // blocchi in base64 (le pagine pubblicate non servono .bin)
+        const bin = atob((await risposta.text()).trim());
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        buf = u8.buffer;
+      } else {
+        buf = await risposta.arrayBuffer();
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(buf, 0, b.n * 3), 3, true));
+      g.setAttribute('rgbf', new THREE.BufferAttribute(new Uint8Array(buf, b.n * 6, b.n * 4), 4, true));
+      const punti = new THREE.Points(g, materiale);
+      punti.frustumCulled = false;
+      scena.add(punti);
+      caricati += b.n;
+      $('carico-testo').textContent = `Carico ${fmt(totale)} punti… ${Math.round((100 * caricati) / totale)}%`;
+      $('carico-barra').style.width = `${(100 * caricati) / totale}%`;
+      if (inizioOnda === null) { inizioOnda = performance.now(); avvia(); }
+    } catch (e) {
+      $('carico-testo').textContent = `Blocco ${b.file} non caricato: la nuvola resta parziale.`;
+      $('carico-testo').classList.add('errore');
+    }
+  }
+  if (caricati === totale) $('carico').hidden = true;
+  // #prova: qualche disegno subito, senza aspettare i fotogrammi del browser (Chrome senza finestra)
+  if (location.hash === '#prova') {
+    uniformi.uReveal.value = 1e6;
+    for (let i = 0; i < 3; i++) disegna(performance.now(), true);
+    const gl = renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    console.warn(`prova: webgl2 ${webgl2}, tela ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}, pixel centrale ${Array.from(px)}, ` +
+      `punti ${caricati}, oggetti ${scena.children.length}, ombre ${ombre}, errore gl ${gl.getError()}`);
+  }
+
+  const raggioOnda = Math.hypot(bsize.x, bsize.y) + 2;
+  function avvia() {
+    if (avviato) return;
+    avviato = true;
+    requestAnimationFrame(disegna);
+  }
+  function disegna(ora, unaVolta) {
+    if (inizioOnda !== null && !ridotto && !unaVolta) {
+      const s = Math.min(1, (ora - inizioOnda) / 2600);
+      uniformi.uReveal.value = raggioOnda * (1 - Math.pow(1 - s, 3)) + (s >= 1 ? 1e6 : 0);
+    }
+    segnoPartenza.lookAt(camera.position);
+    if (volo) aggiornaVolo(ora); else controlli.update();
+    if (ombre && bersaglio) {
+      renderer.setRenderTarget(bersaglio);
+      renderer.setClearColor(0x000000, 1);
+      renderer.clear();
+      renderer.render(scena, camera);
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.clear();
+      renderer.render(scenaQuadro, cameraQuadro);
+    } else {
+      renderer.autoClear = false;
+      renderer.setClearColor(0x090d13, 1);
+      renderer.clear();
+      renderer.render(scena, camera);
+    }
+    renderer.clearDepth();
+    renderer.render(sopra, camera);
+    renderer.autoClear = true;
+    if (!unaVolta) requestAnimationFrame(disegna);
+  }
+})();
+</script>

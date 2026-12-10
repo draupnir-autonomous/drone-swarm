@@ -1,3 +1,4 @@
+- [Esplorazione EPIC + rete ad attenzione](esplorazione-epic-rl.md) — 30 nov 2026: C2 tolto (tag c2x-explorer-finale), EPIC + RL alla ARiADNE/Yang, lidar a 45 gradi, colorabilita' = foto%, contratto del pianificatore, decisioni aperte
 - [Portabilità tra macchine e account](portabilita-macchine-account.md) — dal 7 nov 2026 la memoria vive nel repo; Jetson principale, PC A/B; /consegne e /riprendi
 - [Sciame 3 droni, 25-26 ott](swarm-20261025.md) — obiettivo sciame > drone singolo, modifiche (tempo_sim, mappa fusa, strisce, scambio mappe), come si lancia e misura, campagne
 - [FAST-LIVO2 in Drone_20261018_P](drone-20261018-fast-livo2.md) — copia snella 18_P, FAST-LIVO2 scartato, collaudo, missione sul drone vero, lidar Mid-360S e rete 192.168.1.5/.122
@@ -8,3 +9,5 @@
 - [GPU della Jetson che non si accende](jetson-gpu-non-si-accende.md) — 8 nov 11:13: nvgpu ACR bootstrap failed, Vulkan/Open3D/Gazebo in crash; non e' la sandbox; controllo e riavvio
 - [Missione all'aperto e recinto virtuale](missione-aperto-recinto-virtuale.md) — 14 nov: 30x30 a 1 m/s, raggi senza ritorno e frontiere, recinto virtuale nel ponte nuvole, fasi 9 (facoltativa) e 10, limiti fissi del sorvegliante, altra webcam, ostacoli, profili PX4
 - [Verifiche del collaudo facoltative](verifiche-facoltative.md) — 22 nov: una fase di verifica che blocca il volo va spiegata e, se c'e' un ripiego automatico, resa facoltativa
+- [Simulazioni lanciate dall'utente](simulazioni-dell-utente.md) — 10 dic: l'utente lancia missioni da un terminale esterno; controllare in un comando a parte prima di lanciare, il preflight chiude anche una sessione finita ma aperta
+- [Mappe dopo il volo](postproduzione-mappe.md) — 10 dic: post-produzione, CloudCompare + VirtualGL per il desktop remoto, LingBot-Map valutato (in attesa del si'), voxel 0.5 cm, mondi senza texture, sfasamento foto-posa

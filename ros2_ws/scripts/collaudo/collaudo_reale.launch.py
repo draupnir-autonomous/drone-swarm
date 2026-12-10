@@ -16,6 +16,18 @@ from launch_ros.actions import Node
 QUI = os.path.dirname(os.path.abspath(__file__))
 
 
+def montaggio_lidar():
+    """Posizione (m) e rotazione (gradi) del Mid-360 sul drone, come in run_reale_exploration.sh:
+    LIDAR_POS (di serie 0.16,0,0.02, misurata il 1 dicembre 2026) e LIDAR_ROT (di serie 0,0,0: oggi e' montato dritto;
+    col supporto a 45 gradi 0,45,0). Le usa il ponte della stima per mandare a PX4 la posa del
+    corpo e non quella del sensore (c2x_px4_bridge/montaggio_lidar.hpp, 30 novembre 2026)."""
+    pos = [float(v) for v in os.environ.get('LIDAR_POS', '0.16,0,0.02').split(',')]
+    rot = [float(v) for v in os.environ.get('LIDAR_ROT', '0,0,0').split(',')]
+    if len(pos) != 3 or len(rot) != 3:
+        raise RuntimeError('LIDAR_POS e LIDAR_ROT vogliono tre valori separati da virgole')
+    return pos, rot
+
+
 def telecamera():
     dev = os.environ.get('CAMERA_DEV', '/dev/video0')
     if os.environ.get('CAMERA', '1') != '1' or not os.path.exists(dev):
@@ -24,7 +36,9 @@ def telecamera():
     num = int(dev[len(num):]) if dev[len(num):] else 0
     return [Node(
         package='image_tools', executable='cam2image', name='telecamera', output='log',
-        parameters=[{'device_id': num, 'width': 640, 'height': 480, 'frequency': 10.0,
+        # CAMERA_LARGHEZZA / CAMERA_ALTEZZA: con la TOALLIN 2K (16:9) un formato 16:9, es. 1280x720
+        parameters=[{'device_id': num, 'width': int(os.environ.get('CAMERA_LARGHEZZA', '640')),
+                     'height': int(os.environ.get('CAMERA_ALTEZZA', '480')), 'frequency': 10.0,
                      'reliability': 'best_effort', 'frame_id': 'telecamera'}],
         remappings=[('image', '/camera/image_raw')],
     )]
@@ -32,13 +46,17 @@ def telecamera():
 
 def generate_launch_description():
     ns = '/drone_1'
+    lidar_pos, lidar_rot = montaggio_lidar()
     return LaunchDescription(telecamera() + [
         Node(
             package='fast_lio', executable='fastlio_mapping', name='fast_lio', namespace=ns,
             output='log',
             # FAST_LIO_CONFIG (avvia_collaudo.sh): per esempio fast_lio_mid360_aperto.yaml per le
             # prove all'aperto (fasi 9 e 10); un nome senza cartella si cerca accanto a questo file.
-            parameters=[os.path.join(QUI, os.environ.get('FAST_LIO_CONFIG') or 'fast_lio_mid360.yaml')],
+            # rot_iniziale: terna del mondo = corpo all'avvio col lidar inclinato (presuppone il
+            # drone in piano: col Mid-360 dritto non si passa e FAST-LIO resta come prima).
+            parameters=[os.path.join(QUI, os.environ.get('FAST_LIO_CONFIG') or 'fast_lio_mid360.yaml')]
+                       + ([{'mapping.rot_iniziale': lidar_rot}] if any(lidar_rot) else []),
             remappings=[('/Odometry', f'{ns}/lio/odometry'),
                         ('/cloud_registered', f'{ns}/lio/cloud'),
                         ('/path', f'{ns}/lio/path'),
@@ -52,6 +70,7 @@ def generate_launch_description():
             parameters=[{'px4_ns': '', 'lio_topic': f'{ns}/lio/odometry',
                          'salute_topic': f'{ns}/lio/salute',
                          'salute_min_agganciati':
-                             float(os.environ.get('SALUTE_MIN_AGGANCIATI', 500))}],
+                             float(os.environ.get('SALUTE_MIN_AGGANCIATI', 500)),
+                         'lidar_offset_body': lidar_pos, 'lidar_rot_body': lidar_rot}],
         ),
     ])

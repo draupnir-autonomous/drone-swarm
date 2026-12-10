@@ -1,0 +1,19 @@
+{
+ "nome": "rampe",
+ "origine": "/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/rampe.sdf",
+ "droni": 1,
+ "tarato": true,
+ "zona": [
+  -9.8,
+  -7.8,
+  9.8,
+  7.8
+ ],
+ "quota_zona": 2.8,
+ "partenze": [
+  "-8.000,-6.000,0.227,0,0,0.0000"
+ ],
+ "avvisi": [],
+ "sdf": "/tmp/c2x_run_multi/mondo/rampe.sdf",
+ "config": "/tmp/c2x_run_multi/mondo/config.yaml"
+}

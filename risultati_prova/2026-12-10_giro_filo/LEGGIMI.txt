@@ -1,0 +1,35 @@
+GIRO GLOBALE IN UN THREAD SUO E CAMMINI MINIMI (10 dicembre 2026, pc-frasco)
+cubicle_office, 1 drone, VEL_MAX 2.0, stessi parametri delle run di oggi (comando nei run.txt).
+Dati pesanti (ulg, pcd, ply) solo su pc-frasco. Voci del cronometro: righe "[cpu]" in rel_expl_1.log.
+
+run    codice                     CPU                         espl s  strada  foto  urti  blocco max thread principale
+1226   vecchio (A* per coppia)    piena                       314.3   401 m   100%  0     244 ms (tutto il giro)
+1318   nuovo, giro nel thread     piena                       323.2   438 m   100%  0      96 ms (attesa)
+1236   vecchio                    tetto processo 30/50 (100 ms) 360.2  442 m   100%  0     906 ms
+1328   nuovo, giro nel thread     tetto processo 30/50 (100 ms) 366.6  445 m   100%  0     390 ms
+1339   nuovo, GIRO_FILO=0         per thread 45/36/18 (10 ms) 318.8   385 m   100%  0     659 ms
+1346   nuovo, GIRO_FILO=1         per thread 45/36/18 (10 ms) 342.7   451 m   100%  0     230 ms
+1411   + punti di vista a gruppi  per thread 45/36/18 (10 ms) 342.4   420 m   100%  0     258 ms
+1419   + punti di vista a gruppi  piena                       313.9   406 m    99%  0     175 ms
+1436   + pausa dopo le bolle, A* a fette  per thread       348.8   450 m   100%  0     208 ms (mediana dei massimi per 10 s 130)
+1444   + pausa dopo le bolle, A* a fette  piena            359.6   427 m   100%  0      46 ms (mediana 32)
+1453   + grafo a fasi (in_modifica_)      per thread       313.1   407 m   100%  0     341 ms (mediana 152: zone_foto fino a 300 ms)
+1501   + grafo a fasi (in_modifica_)      piena            273.3   358 m   100%  0      54 ms (mediana 30)
+1513   + zone foto a fasi                 per thread       362.2   464 m   100%  0      99 ms (mediana 60)
+1521   + zone foto a fasi                 piena            305.1   418 m   100%  0      31 ms (mediana 22)
+
+- Le ricerche A* sostituite dal Dijkstra (costi, matrice, raggiungibilita') costavano gia' poco: ora
+  0.1% di un core. Il peso del giro e' la riserva sulla nuvola e l'aggiunta dei punti di vista al grafo.
+- Il thread del giro riduce di ~3 volte il blocco massimo di traiettorie e mappa; il tempo di
+  missione non cambia in modo misurabile con una run per caso (variabilita' +-40 s).
+- Errore stima-verita' (ulog): xy medio 7-9 cm a piena CPU, 8-11 cm con CPU limitata; quota massima
+  3-4 cm a piena CPU, 7-9 cm con CPU limitata (1328, 1339, 1346).
+- Punti di vista a gruppi (1411, 1419): il gruppo piu' lungo tiene il blocco 69 ms (emulato) / 13 ms
+  (PC) invece di 140-220 / 36-40 dell'aggiunta intera; il blocco massimo pero' lo fanno ora
+  l'aggiornamento del grafo (fino a 250 ms emulato) e la ricerca di riserva da 0.2 s (174 ms sul PC).
+- 1419: vertici colorati 99.3% contro 99.6-99.8 delle altre; strato foto 99.5% come la 1318. Una run.
+- Blocco del thread principale: meglio la mediana dei massimi per intervallo da 10 s che il massimo
+  di missione. Run 1318/1419 (PC): 65-67 ms; 1444/1501: 30-32 ms. Emulate per thread: 1346 159, 1411
+  196, 1436 130, 1453 152 ms; in 1453 il massimo lo fa giro.zone_foto (calcolaZoneFoto).
+- Zone foto a fasi (1513, 1521): nessun intervallo emulato oltre 150 ms (prima 14-18 su 35-40); foto
+  della 1521 99.86% dei vertici (la migliore del giorno): ricontare le celle fantasma ogni 10 s non nuoce.

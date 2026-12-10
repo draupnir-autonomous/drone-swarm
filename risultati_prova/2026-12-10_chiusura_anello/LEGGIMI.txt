@@ -1,0 +1,33 @@
+PROVE DI CHIUSURA D'ANELLO SU FAST-LIO (10 dicembre 2026)
+Strumenti: ros2_ws/scripts/chiusura_anello.py (grafo delle pose sulle bag BAG_LIO=1, errore contro la
+verita' con valuta_lio.py), ros2_ws/scripts/precisione_mappa.py (distanza della mappa dal mondo vero),
+raffina_mappa.py --gdl 4 (stesso metodo sulle scansioni della mappa colorata, RAFFINA=1).
+Grafo: gruppi di scansioni da 1 s, archi ICP punto-piano fra gruppi consecutivi e fra gruppi vicini in
+momenti diversi (chiusure "incerte", Open3D scarta le incoerenti), ancora = gruppi a terra. Dalla
+correzione si tengono solo imbardata e spostamento orizzontale (4 gdl): con 6 gdl la quota peggiorava
+da 1.5 a 3.5 cm, perche' il grafo non ha il vincolo del pavimento di FAST-LIO.
+
+TRAIETTORIA (errore orizzontale assoluto, mediana (p95), cm)      FAST-LIO      con chiusura
+  run 1725, dopo il volo (variante B: 2 giri, 6 anelli, voxel 5 cm)  5.5 (11.5)    2.7 ( 6.7)
+  run 1732, dopo il volo (B)                                          6.1 (18.5)    3.4 ( 7.5)
+  run 1043 (deriva insolita in volo), dopo il volo (B)               15.5 (33.9)   10.2 (17.2)
+  run 1725, IN VOLO (causale, ottimizzazione ogni 5 s)                5.5 (11.5)    3.6 (13.2)
+  run 1732, IN VOLO (causale)                                         6.1 (18.5)   18.3 (34.3)  <- chiusure sbagliate
+  La quota resta di FAST-LIO (1.3-1.5 cm); l'errore su finestre di 10 s resta ~2 cm (FAST-LIO stesso:
+  i tempi della verita' sono regolari e il rumore del lidar uguale fra le bag).
+
+MAPPA (distanza dal mondo vero, mediana / p95, cm)                     FAST-LIO      con chiusura
+  punti delle scansioni, run 1725 (B)                                 1.75 / 6.94   1.30 / 3.25
+  punti delle scansioni, run 1732 (B)                                 1.64 / 8.64   1.33 / 3.63
+  punti delle scansioni, run 1732 IN VOLO (causale)                   1.64 / 8.64   1.61 / 17.05
+  punti delle scansioni, run 1043 (B)                                 1.76 / 11.90  1.68 / 9.04
+  mappa colorata, run 1106 (raffina_mappa --gdl 4)                    0.40 / 3.66   0.41 / 2.51
+     vertici oltre 5 cm dal vero: 2.2% -> 0.1%; foto invariate (99.8% del fotografabile)
+  mappa colorata, run 1122 (RAFFINA=1 in missione, volo gia' buono)   0.40 / 2.79   0.44 / 5.40
+     vertici oltre 5 cm dal vero: 1.1% -> 7.0% (il grafo ha spostato i nodi di 4.3 cm): PEGGIO.
+     Lo spessore delle superfici (verifica senza verita') non se ne accorge: 20.5 -> 19.8 mm al p90.
+
+CONCLUSIONE: dopo il volo la chiusura d'anello aiuta quando il volo ha derivato (4 prove su 5), ma le
+sue correzioni hanno un errore di 3-4 cm e possono peggiorare una mappa gia' buona (run 1122): opzione
+SPERIMENTALE RAFFINA=1, da confrontare con la mappa del volo che resta in archivio. In volo NO: con le sole informazioni del momento chiusure sbagliate fra
+cubicoli simili hanno portato la stima a 18 cm; servirebbe una verifica molto piu' severa delle chiusure.

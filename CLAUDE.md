@@ -1,7 +1,13 @@
 # Drone SWARM — istruzioni per Claude
 
-Esplorazione autonoma multi-drone (port di C²-Explorer) su **ROS2 Jazzy + PX4 v1.17 + Gazebo
-Harmonic**, Ubuntu 24.04, con volo senza GPS (FAST-LIO2). Si parla italiano.
+Esplorazione autonoma 3D con drone su **ROS2 Jazzy + PX4 v1.17 + Gazebo Harmonic**, Ubuntu 24.04,
+con volo senza GPS (FAST-LIO2) e mappa 3D colorata dalla webcam. Si parla italiano.
+
+**Dal 30 novembre 2026, ramo `esplorazione-epic-rl`: si rifonda il pianificatore.** C²-Explorer è
+tolto (tag `c2x-explorer-finale`); il nuovo è EPIC + mete scelte da una rete ad attenzione
+(attore-critico sul grafo, come ARiADNE / Yang et al. 2026), lidar inclinato di 45°, colorabilità
+altissima. Il piano, con fasi e criteri di chiusura, è in `PIANO_EPIC_RL.md`: leggerlo prima di
+proporre lavoro.
 
 Il progetto passa tra **tre macchine** e **due account Claude**:
 - **Jetson Orin** — macchina principale (aarch64, 7 GB RAM + 8 GB swap, 6 core): simulazioni e drone vero;
@@ -23,12 +29,12 @@ Le note specifiche della macchina corrente sono in `CLAUDE.local.md` (non versio
 ## Dove sono le cose
 | percorso | cosa |
 |---|---|
-| `LEGGIMI.md` | documentazione completa e storia degli esperimenti (100 KB: leggi solo le sezioni che servono) |
-| `ros2_ws/src/c2x_px4_bridge/` | ponti verso PX4: odometria, FAST-LIO→EKF2, comandi, nuvole |
-| `ros2_ws/src/exploration_manager/` | macchina a stati, allocazione fra droni (strisce, visita) |
-| `ros2_ws/src/plan_env/` | mappe, scambio mappe fra droni (MultiMapManager) |
+| `PIANO_EPIC_RL.md` | il piano della nuova esplorazione: architettura, addestramento, lidar a 45°, fasi, misure |
+| `LEGGIMI.md` | cosa c'è, installazione, come si lancia (la storia di C² è nel tag `c2x-explorer-finale`) |
+| `ros2_ws/src/drone_bringup/launch/esplorazione.launch.py` | lancio per drone; il punto "PIANIFICATORE" dice il contratto che il nodo nuovo deve rispettare |
+| `ros2_ws/src/esploratore/` | EPIC portato su ROS2 (fase 2): strato di compatibilita' ROS1 in `include/esploratore/ros_compat.hpp`, contratto con lo stack in `src/epic_planner/missione.cpp`, origine e modifiche in `PROVENIENZA.md`; si lancia con PIANIFICATORE=epic |
+| `ros2_ws/src/c2x_px4_bridge/` | ponti verso PX4: odometria, FAST-LIO→EKF2, comandi offboard, nuvole |
 | `ros2_ws/scripts/run_multi_exploration.sh` | la missione su qualsiasi mondo, con N droni |
-| `ros2_ws/scripts/campagna_sciame.sh`, `pagella_sciame.py` | campagne 1 vs N droni e pagella |
 | `ros2_ws/scripts/collaudo/` | drone vero (Mid-360S, Pixhawk): procedure e registri |
 | `patches/px4/` | modifiche locali a PX4 v1.17.0 (airframe 22000, gz_bridge) e collegamenti dal sottomodulo gz di PX4 al modello x500_mid360 e ai mondi |
 | `tools/` | portabilità: `setup_macchina.sh`, `px4_patch.sh`, `claude/` |
@@ -38,14 +44,12 @@ di riproporre un esperimento.
 
 ## Comandi base
 ```bash
-# build (da ros2_ws, ambiente ROS caricato)
-colcon build --symlink-install --continue-on-error --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DBUILD_SOPHUS_TESTS=OFF -DBUILD_SOPHUS_EXAMPLES=OFF
+# build (da ros2_ws, ambiente ROS caricato; il driver Livox vuole prima terze_parti/livox_sdk2)
+colcon build --symlink-install --continue-on-error --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
 # missione (da ros2_ws, PATH SENZA /opt/ros davanti: il gz ridotto di ROS non ha `gz sim`)
 echo N | env PF_MIN_RAM_GB=3 MOSTRA_MAPPA=0 ODOM_SOURCE=lio ./scripts/run_multi_exploration.sh <mondo> <n_droni>
-# campagna e pagella
-RUN="office_small:3:1 office_small:1:1" setsid nohup ./scripts/campagna_sciame.sh &
-python3 scripts/pagella_sciame.py ../risultati_prova/<run> [...]   # una riga per run
+# solo stima (finche' manca il pianificatore e' la prova utile)
+SOLO_STIMA=1 ODOM_SOURCE=lio ./scripts/run_multi_exploration.sh <mondo> 1
 ```
 
 ## Regole di portabilità
@@ -62,5 +66,18 @@ python3 scripts/pagella_sciame.py ../risultati_prova/<run> [...]   # una riga pe
 - Bash legge gli script mentre girano: modificare `run_multi_exploration.sh` durante una run la uccide.
 - Le run lunghe vanno staccate con `setsid nohup`: quelle lanciate dalla shell di Claude muoiono con la sessione.
 - Sulla Jetson lo sciame gira a RTF basso: i tempi missione si misurano in secondi simulati (`TEMPO_SIM=1`).
-- Sophus va compilato con test ed esempi spenti (falliscono con -Werror su aarch64).
+- Il lancio si verifica senza simulazione confrontando i nodi generati (pacchetto, parametri,
+  remapping) con la versione precedente: cosi' il 30 nov si e' visto che, tolto C2, ponti e FAST-LIO
+  erano identici.
+- Lidar inclinato di 45 gradi (fase 1): il montaggio in simulazione sta SOLO nel modello
+  `x500_mid360` (il lancio lo legge); sul drone vero in `LIDAR_POS`/`LIDAR_ROT`. FAST-LIO stima la
+  posa del SENSORE: chi vuole quella del corpo passa da `c2x_px4_bridge/montaggio_lidar.hpp`.
+  Dal 1 dic lidar e webcam del modello stanno davanti all'altezza del drone, come su quello vero
+  (lidar 0.17 avanti, 0.01 su, 45°; webcam subito sotto): niente pose scritte a mano negli script,
+  si leggono dal modello.
+- FAST-LIO in simulazione: `point_filter_num` 2, non 3 (a 3 la stima nasceva inclinata a drone
+  fermo, 0.7° in cubicle: la quota derivava di 20-25 cm in volo). Le prove a drone fermo
+  (`SOLO_STIMA=1`, ~1 min) bastano per confrontare varianti di FAST-LIO.
+- Senza pianificatore vero, in simulazione vola `volo_prova` (PIANIFICATORE=volo_prova, di serie):
+  il quadrato deve stare nello spazio libero (vedi LEGGIMI).
 - Non usare il `build.sh` di livox_ros_driver2: cancella build/ e install/ di tutto il workspace.
