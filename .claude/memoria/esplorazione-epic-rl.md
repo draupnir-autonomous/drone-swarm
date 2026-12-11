@@ -333,7 +333,20 @@ vista della webcam (vedi 9 DIC SERA), foto 96-99% invece di 99.9%.
   quota vera 1.74-2.56 m con riferimento fermo a 1.75 e velocita' verticale del riferimento fino a
   +1.2 m/s (posizione e velocita' incoerenti), poi rollio 50 gradi vicino a pino_1/area_giochi; la
   "divergenza FAST-LIO" e' la caduta vera. Indagine proposta come lavoro a parte (non fatta).
-  Post-produzione, visori, LingBot: vedi [[postproduzione-mappe]].
+- 11 dic: odom_world arriva ~20 ms dopo l'istante che descrive e a 10 Hz (odometry_bridge rimarca con
+  l'ora d'arrivo): chi usa l'ultima posa la vede vecchia di 20-120 ms. Per le foto era 100 ms fissi
+  (corretto, vedi [[postproduzione-mappe]]); pianificatore e ponti usano l'ultima posa (20 cm a 2 m/s
+  nel caso peggiore): da tenere presente per piani falliti e oscillazioni.
+- CADUTA NEL PARCO (run 2006), causa trovata l'11 dic dalla sessione "Indaga la caduta": la mappa del
+  terreno di EPIC (suoloCella) prendeva per suolo il fondo del tubo sopraelevato dei giochi (1.62 m) ->
+  quota di volo 2.92 m; il tetto del ponte (terreno + 2.0) tronca la posizione ma lascia passare
+  l'anticipo verso l'alto (+1.2 m/s): il drone sale 0.8 m oltre il riferimento e urta il tubo. Correzione
+  APPROVATA dall'utente ma NON FATTA (sessione ferma per limite d'uso): (1) nel ponte togliere al tetto
+  l'anticipo verso l'alto, come al pavimento verso il basso; (2) in suoloCella una superficie con sotto
+  un vuoto >= 0.8 m e una superficie piu' bassa nella stessa colonna e' uno sbalzo, non suolo (provata
+  sulle scansioni della 2006: libera tubo e rami bassi dei pini, 1114 celle). Fino ad allora il parco si
+  vola con VOLO_SUOLO=0 e VEL_MAX <= 1.5 (run 2026-12-11_1144: 373 s, 0 urti). "crash rilevati" di
+  run.txt non vede le cadute: usare riassunto_missioni.py.
 
 PX4 CHE NON PARTE DOPO UN AGGIORNAMENTO (10 dic, pc-frasco): "l'istanza PX4 0 non e' partita entro
 120s" e in px4_0.log Gazebo che non apre il contesto grafico ("Invalid parentWindowHandle") = driver

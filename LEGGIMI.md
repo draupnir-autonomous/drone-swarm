@@ -178,7 +178,25 @@ Nel desktop remoto con la scheda video: CloudCompare (`sudo apt install cloudcom
 NVIDIA). Superficie campionata a 0,5 cm contro voxel da 2 cm su una zona:
 `scripts/confronto_voxel_fine.py <run> <fotogramma> <uscita>` (vedi
 `risultati_prova/2026-12-10_voxel_fine/LEGGIMI.txt`: il colore fine c'e', la geometria no; solo il
-parco ha texture).
+parco ha texture). Ogni foto ha la posa del drone al suo scatto (`registra_mappa.py --odom_ritardo
+0.02`, 11 dicembre 2026; prima aveva quella di 100 ms prima e i colori si sbavavano in rotazione: le run
+vecchie le riallineano da sole ricostruzione e post-produzione). Controllo contro la verita' di
+Gazebo: `scripts/ritardo_foto.py <run>` (vedi `risultati_prova/2026-12-11_sfasamento_foto/LEGGIMI.txt`).
+**Superficie con texture dalle foto** (11 dicembre 2026): `python3 scripts/superficie_texture.py
+../risultati_prova/<run>` scrive in `<run>/postproduzione/superficie_texture/` la superficie del lidar
+con texture fotografiche a ~4 mm per pixel (`superficie.obj` + `.mtl` + `texture_<i>.jpg`, per
+CloudCompare, MeshLab, Blender; ~2 minuti nel parco); `scripts/anteprime_texture.py ../risultati_prova/<run>
+<foto,foto>` mette a confronto foto vera, colore per vertice e texture (vedi
+`risultati_prova/2026-12-11_superficie_texture/LEGGIMI.txt`). Ha senso dove il mondo ha texture (parco).
+**Nuvola di punti precisa** (11 dicembre 2026): `raffina_mappa.py <run>/grezzi --metodo grafo --gdl 4
+--pavimento 0 --voxel_rif 0.05` (toglie la deriva fra i passaggi), poi `nuvola_precisa.py
+<run>/grezzi/raffinata --piano 0.45` (toglie il rumore del lidar senza toccare gli spigoli); in
+cubicle_office 0.48 cm in mediana e 1.7 cm al 95% dalla geometria vera, invece di 1.2 e 4.2 cm
+(`precisione_mappa3d.py <ply> --mondo <run>/rel_mondo.sdf`). Immagini in stile rilievo lidar, con tutti
+i punti: `vista_nuvola.py <ply> <png> [--soffitto 0.35]` (vedi
+`risultati_prova/2026-12-11_nuvola_precisa/LEGGIMI.txt`). Nuvola densa: la missione con
+`SCANSIONI_VOXEL=0.005` salva le scansioni quasi grezze (~700 MB), poi `raffina_mappa.py ... --voxel 0.005`
+e `nuvola_precisa.py ... --min_conteggio 1`: in cubicle_office 54 milioni di punti, 0.34 cm in mediana.
 Misure di FAST-LIO: `scripts/valuta_lio.py <run>` (errore 3D della stima registrata con `BAG_LIO=1`
 contro la verita'), `scripts/rigiochi_paralleli.sh <run> 'nome|parametri' ...` (varianti di FAST-LIO
 sulla stessa bag, in parallelo, deterministiche; si possono lanciare anche con una missione in corso).

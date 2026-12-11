@@ -1,0 +1,36 @@
+SFASAMENTO FRA FOTO E POSA DEL DRONE (11 dicembre 2026, pc-frasco)
+
+Sintomo (10 dic sera, prova 0.5 cm nel parco, fotogramma 282): colori sbavati, e la mappa vista dalla
+posa della foto ruotata di ~10 gradi rispetto alla foto vera, scattata a 83-97 gradi/s d'imbardata.
+
+Misura: scripts/ritardo_foto.py <run> - imbardata della posa salvata con ogni foto (pose.json) contro
+la verita' di Gazebo nel .ulg, stessa base dei tempi (tempo simulato).
+
+CAUSA. odom_world arriva ~20 ms dopo l'istante che descrive (odometry_bridge rimarca le pose di
+FAST-LIO con l'ora d'arrivo) e a 10 Hz. registra_mappa.py dava a ogni foto l'ULTIMA posa arrivata;
+in simulazione webcam (5 Hz) e lidar (10 Hz) scattano sulla stessa griglia di 0.1 s (fase degli
+scatti 0 ms modulo 100 in tutte le run), quindi era sempre la posa della scansione precedente:
+100 ms prima della foto (quartili -105/-96 ms, run 1904).
+
+RIMEDIO. registra_mappa.py --odom_ritardo 0.02 (di serie): la foto aspetta la posa arrivata a
+scatto + 0.02 s e la interpola (pose.json: telecamera.odom_ritardo). Run gia' fatte:
+ricostruisci_mappa.pose_allo_scatto, usata da ricostruisci_mappa.py, postproduzione.py e
+confronto_voxel_fine.py, interpola fra le pose salvate (+100 ms; -80 ms per la run 0958).
+
+RISULTATI (errore d'imbardata delle foto contro la verita'; media / p95 / a >60 gradi/s / spostamento)
+  run                         pose salvate                    portate allo scatto
+  2026-12-10_2006 parco       5.06 / 10.83 / 9.68 / -100 ms   0.79 / 2.67 / 0.73 / -10 ms
+  2026-12-10_1823 cubicle     3.94 / 10.76 / 8.77 / -100 ms   0.63 / 2.16 / 0.62 / -4 ms
+  2026-12-10_1904 cubicle     3.76 / 10.37 / 8.69 / -100 ms   0.57 / 1.75 / 0.48 / -2 ms
+  2026-12-11_0958 cubicle     3.36 /  8.63 / 7.03 /  +82 ms   0.59 / 2.18 / 0.78 / +6 ms
+      (registrata con --odom_ritardo 0.1: posa 81 ms DOPO lo scatto -> il ritardo vero e' ~20 ms)
+  2026-12-11_1009 cubicle     0.23 /  0.59 / 0.37 /   -4 ms   (registrata con 0.02: gia' giusta)
+Missioni di verifica: 0958 376.7 s, 1009 293.7 s; 100% foto, 0 urti, 0 divergenze.
+
+Il confronto 0.5 cm sul fotogramma 282 del parco con le pose allo scatto: la mappa combacia con la
+foto (fanale, ruota, idrante al loro posto), niente rosso spalmato sulla carrozzeria
+(immagine prima_dopo_f282.jpg in risultati_prova/2026-12-10_voxel_fine/, solo su pc-frasco).
+
+DA FARE. Sul drone vero il ritardo dell'odometria (Jetson, Mid-360 vero) e quello della webcam
+(cam_ritardo: esposizione e trasporto USB) vanno misurati: qui non c'e' la verita' di Gazebo.
+Pianificatore e ponti usano l'ultima posa: la vedono vecchia di 20-120 ms (non corretto).

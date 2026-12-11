@@ -182,6 +182,9 @@ fi
 # webcam con pose e intrinseci (fotogrammi/pose.json), la nuvola completa del lidar a 2 cm
 # (punti.npz) e le scansioni una per una (scansioni.npz, SCANSIONI=1: di serie sul PC, non sul
 # Jetson per la RAM). ~1 GB in cubicle_office. POSTPRODUZIONE=0: solo le mappe finite, come prima.
+# SCANSIONI_VOXEL (m, 11 dicembre 2026): voxel di ogni scansione salvata (di serie 0.04 di
+# registra_mappa.py); 0.005 = praticamente i punti grezzi del lidar, per la nuvola densa e precisa
+# (raffina_mappa.py --voxel 0.005, poi nuvola_precisa.py).
 POSTPRODUZIONE="${POSTPRODUZIONE:-1}"
 if [ "$POSTPRODUZIONE" = "1" ] && [ "$JETSON" != "1" ]; then SCANSIONI="${SCANSIONI:-1}"; fi
 # Le attese qui sotto sono in secondi di PARETE, mentre lo stack (con TEMPO_SIM=1) e i
@@ -280,7 +283,7 @@ archivia_run() {
   {
     echo "inizio:          $(date -d "@$RUN_T0" '+%Y-%m-%d %H:%M:%S')"
     echo "fine:            $(date '+%Y-%m-%d %H:%M:%S')${1:+  (run interrotta)}"
-    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE PIANIFICATORE=$PIANIFICATORE${VOLO_PROVA_LATO:+ VOLO_PROVA_LATO=$VOLO_PROVA_LATO}${VOLO_PROVA_VERSO:+ VOLO_PROVA_VERSO=$VOLO_PROVA_VERSO}${VOLO_PROVA_ACC:+ VOLO_PROVA_ACC=$VOLO_PROVA_ACC}${VOLO_PROVA_IMB:+ VOLO_PROVA_IMB=$VOLO_PROVA_IMB} VEL_MAX=$VEL_MAX${IMBARDATA_MAX:+ IMBARDATA_MAX=$IMBARDATA_MAX}${PESO_IMBARDATA_GIRO:+ PESO_IMBARDATA_GIRO=$PESO_IMBARDATA_GIRO}${EPIC_PARAMETRI:+ EPIC_PARAMETRI=\"$EPIC_PARAMETRI\"}${FASTLIO_PARAMETRI:+ FASTLIO_PARAMETRI=\"$FASTLIO_PARAMETRI\"}${SCANSIONI:+ SCANSIONI=$SCANSIONI} GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${GPU_EGL:+ GPU_EGL=$GPU_EGL}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${PX4_VEL_MAX:+ PX4_VEL_MAX=$PX4_VEL_MAX}${PX4_TILT_MAX:+ PX4_TILT_MAX=$PX4_TILT_MAX}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${QUOTA_MINIMA:+ QUOTA_MINIMA=$QUOTA_MINIMA}${BAG_LIO:+ BAG_LIO=$BAG_LIO}${RAFFINA:+ RAFFINA=$RAFFINA} POSTPRODUZIONE=$POSTPRODUZIONE JETSON=$JETSON${PAVIMENTO_PIATTO:+ PAVIMENTO_PIATTO=$PAVIMENTO_PIATTO}${VOLO_SUOLO:+ VOLO_SUOLO=$VOLO_SUOLO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"} ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
+    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE PIANIFICATORE=$PIANIFICATORE${VOLO_PROVA_LATO:+ VOLO_PROVA_LATO=$VOLO_PROVA_LATO}${VOLO_PROVA_VERSO:+ VOLO_PROVA_VERSO=$VOLO_PROVA_VERSO}${VOLO_PROVA_ACC:+ VOLO_PROVA_ACC=$VOLO_PROVA_ACC}${VOLO_PROVA_IMB:+ VOLO_PROVA_IMB=$VOLO_PROVA_IMB} VEL_MAX=$VEL_MAX${IMBARDATA_MAX:+ IMBARDATA_MAX=$IMBARDATA_MAX}${PESO_IMBARDATA_GIRO:+ PESO_IMBARDATA_GIRO=$PESO_IMBARDATA_GIRO}${EPIC_PARAMETRI:+ EPIC_PARAMETRI=\"$EPIC_PARAMETRI\"}${FASTLIO_PARAMETRI:+ FASTLIO_PARAMETRI=\"$FASTLIO_PARAMETRI\"}${SCANSIONI:+ SCANSIONI=$SCANSIONI}${SCANSIONI_VOXEL:+ SCANSIONI_VOXEL=$SCANSIONI_VOXEL} GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${GPU_EGL:+ GPU_EGL=$GPU_EGL}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${PX4_VEL_MAX:+ PX4_VEL_MAX=$PX4_VEL_MAX}${PX4_TILT_MAX:+ PX4_TILT_MAX=$PX4_TILT_MAX}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${QUOTA_MINIMA:+ QUOTA_MINIMA=$QUOTA_MINIMA}${BAG_LIO:+ BAG_LIO=$BAG_LIO}${RAFFINA:+ RAFFINA=$RAFFINA} POSTPRODUZIONE=$POSTPRODUZIONE JETSON=$JETSON${PAVIMENTO_PIATTO:+ PAVIMENTO_PIATTO=$PAVIMENTO_PIATTO}${VOLO_SUOLO:+ VOLO_SUOLO=$VOLO_SUOLO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"} ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
     echo "droni:           $DRONE_NUM"
     echo "RTF medio:       $( [ -s "$LOG_DIR/rtf.txt" ] && awk '{s+=$1; n++} END {if (n) printf "%.2f (%d campioni)", s/n, n}' "$LOG_DIR/rtf.txt" || echo '-')"
     echo "mondo:           $MONDO_NOME ($MONDO_ORIGINE)"
@@ -614,6 +617,7 @@ if [ "$MAPPA_REALISTICA" = "1" ]; then
       --drone "$(seq -s, 1 "$DRONE_NUM")" --out "$MAPPA_DIR" \
       $([ "$FOTO" = 1 ] && echo --foto) $([ "$TEMPO_SIM" = 1 ] && echo --tempo_sim) \
       $([ "${SCANSIONI:-0}" = 1 ] && echo --scansioni) \
+      ${SCANSIONI_VOXEL:+--scansioni_voxel "$SCANSIONI_VOXEL"} \
     ) > "$LOG_DIR/registra_mappa.log" 2>&1 &
   REGISTRATORI+=($!)
   echo "    Registrazione della mappa realistica avviata ($([ "$FOTO" = 1 ] && echo "telecamera + lidar" || echo "solo lidar, telecamera spenta")$([ "$DRONE_NUM" -gt 1 ] && echo ", mappa fusa di $DRONE_NUM droni"))."

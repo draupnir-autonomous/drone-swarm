@@ -18,12 +18,14 @@ from PIL import Image, ImageDraw
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 from postproduzione import colora_punti  # noqa: E402
+from ricostruisci_mappa import pose_allo_scatto  # noqa: E402
 
 run, k, uscita = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 PASSO = float(sys.argv[4]) if len(sys.argv) > 4 else 0.005
 MAXD = 8.0
 os.makedirs(uscita, exist_ok=True)
-info = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))['fotogrammi']
+_pose = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))
+info, _ = pose_allo_scatto(_pose['fotogrammi'], _pose.get('telecamera'))   # come colora_punti
 f = info[k]
 
 
@@ -113,14 +115,15 @@ print(f'[fine] colorati: voxel {100 * visti_v.mean():.0f}%, fini {100 * visti_f.
       flush=True)
 np.savez_compressed(os.path.join(uscita, 'zona.npz'), fini=fini, rgb_f=rgb_f, vox=vox, rgb_v=rgb_v)
 
-# --- immagini: foto vera, 2 cm, 0.5 cm; intere (meta' risoluzione) e un dettaglio a piena ---
+# --- immagini: foto vera, 2 cm, 0.5 cm a meta' risoluzione; solo i punti colorati (gli altri sono
+#     neri e sembrano buchi) ---
 foto = np.asarray(Image.open(os.path.join(run, 'grezzi', 'fotogrammi', f['file'])).convert('RGB'))
 SC = 0.5
 viste = {'foto': np.asarray(Image.fromarray(foto).resize((int(f['w'] * SC), int(f['h'] * SC)), Image.LANCZOS)),
-         'v2': disegna(vox, rgb_v, f, 0.022, scala=SC),
-         'v05': disegna(fini, rgb_f, f, PASSO * 1.4, scala=SC),
-         'n2': disegna(vox, rgb_v, g, 0.022, scala=SC),
-         'n05': disegna(fini, rgb_f, g, PASSO * 1.4, scala=SC)}
+         'v2': disegna(vox[visti_v], rgb_v[visti_v], f, 0.022, scala=SC),
+         'v05': disegna(fini[visti_f], rgb_f[visti_f], f, PASSO * 1.4, scala=SC),
+         'n2': disegna(vox[visti_v], rgb_v[visti_v], g, 0.022, scala=SC),
+         'n05': disegna(fini[visti_f], rgb_f[visti_f], g, PASSO * 1.4, scala=SC)}
 for nome, im in viste.items():
     Image.fromarray(im).save(os.path.join(uscita, f'{nome}.png'))
 print(f'[fine] immagini in {uscita} ({time.time() - t0:.0f} s)', flush=True)

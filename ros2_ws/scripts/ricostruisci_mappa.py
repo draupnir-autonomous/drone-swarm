@@ -154,6 +154,65 @@ def ricalcola_pose(info, tele, cam_pos=None, cam_giu=None, cam_hfov=None):
     return info
 
 
+def slerp_wxyz(q0, q1, s):
+    q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
+    d = float(np.dot(q0, q1))
+    if d < 0:
+        q1, d = -q1, -d
+    if d > 0.9995:
+        q = q0 + s * (q1 - q0)
+    else:
+        a = np.arccos(d)
+        q = (np.sin((1 - s) * a) * q0 + np.sin(s * a) * q1) / np.sin(a)
+    return q / np.linalg.norm(q)
+
+
+# Ritardo delle pose di odom_world rispetto all'istante che descrivono, in simulazione (misurato l'11
+# dicembre 2026; registra_mappa.py --odom_ritardo), e ritardo delle pose delle foto registrate PRIMA:
+# l'ultima posa arrivata allo scatto, che in simulazione (webcam e lidar sulla stessa griglia di
+# 0.1 s) e' quella della scansione precedente.
+ODOM_RITARDO_SIM = 0.02
+RITARDO_POSE_VECCHIE_SIM = 0.1
+
+
+def pose_allo_scatto(info, tele, ritardo=None):
+    """Pose delle foto allo SCATTO. Prima dell'11 dicembre 2026 registra_mappa.py dava a ogni foto
+    l'ultima posa arrivata, in simulazione quella di 100 ms prima (imbardata sbagliata di 4-5 gradi
+    in media contro la verita' di Gazebo, colori sbavati); la run 2026-12-11_0958, registrata con
+    --odom_ritardo 0.1 invece di 0.02, ha la posa 80 ms dopo lo scatto. Le pose salvate sono
+    campioni della traiettoria agli istanti tempo - ritardo: la posa allo scatto si interpola fra due
+    di loro (per drone), poi la telecamera si ricalcola come in ricalcola_pose. Solo simulazione
+    (sul drone vero il ritardo vecchio dipendeva dalla fase fra webcam e lidar); run registrate col
+    ritardo giusto e foto senza posa del drone: invariate. Ritorna (fotogrammi, ritardo corretto)."""
+    if (tele is None or not all(k in tele for k in ('reale', 'cam_pos', 'cam_giu_gradi', 'cam_hfov_gradi',
+                                                    'lidar_offset'))
+            or any('p_corpo' not in f or 'tempo' not in f for f in info)):
+        return info, 0.0
+    if ritardo is None:
+        if tele['reale']:
+            return info, 0.0
+        ritardo = (ODOM_RITARDO_SIM - tele['odom_ritardo'] if 'odom_ritardo' in tele
+                   else RITARDO_POSE_VECCHIE_SIM)
+    if abs(ritardo) < 0.005:
+        return info, 0.0
+    nuovi = [dict(f) for f in info]
+    for d in sorted({f.get('drone', 1) for f in info}):
+        idx = sorted((i for i, f in enumerate(info) if f.get('drone', 1) == d), key=lambda i: info[i]['tempo'])
+        T = np.array([info[i]['tempo'] for i in idx]) - ritardo     # istanti veri delle pose salvate
+        P = np.array([info[i]['p_corpo'] for i in idx])
+        Q = np.array([info[i]['q_corpo'] for i in idx])
+        for i in idx:
+            j = np.searchsorted(T, info[i]['tempo'], side='right') - 1
+            if j < 0 or j + 1 >= len(T):
+                continue                                          # all'ultima foto resta la sua
+            s = (info[i]['tempo'] - T[j]) / max(T[j + 1] - T[j], 1e-6)
+            nuovi[i]['p_corpo'] = (P[j] + s * (P[j + 1] - P[j])).tolist()
+            nuovi[i]['q_corpo'] = slerp_wxyz(Q[j], Q[j + 1], s).tolist()
+    nuovi = ricalcola_pose(nuovi, tele)
+    print(f'[ricostruisci] pose delle foto portate allo scatto ({ritardo * 1000:+.0f} ms)', flush=True)
+    return nuovi, ritardo
+
+
 def colora(mesh, cartella, max_dist, max_fotogrammi, eliche=True, correzioni=None):
     # Senza fotogrammi (registra_mappa.py di serie non salva piu' la telecamera)
     # la superficie resta grigia.
@@ -166,6 +225,7 @@ def colora(mesh, cartella, max_dist, max_fotogrammi, eliche=True, correzioni=Non
     peso = np.zeros(len(v))
     if not info:
         return np.full((len(v), 3), 0.6), 0
+    info, _ = pose_allo_scatto(info, tele)
     if correzioni and any(x is not None for x in correzioni):
         if tele is None:
             sys.exit('[ricostruisci] pose.json senza le misure della telecamera: niente correzioni')

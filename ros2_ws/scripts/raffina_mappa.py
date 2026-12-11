@@ -46,6 +46,32 @@ def slerp(R0, R1, s):
     return R0 @ (np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K)
 
 
+def rot_da_quat(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def quat_da_rot(R):
+    """Quaternione w x y z di una rotazione (metodo di Shepperd)."""
+    t = np.trace(R)
+    if t > 0:
+        s = 2 * np.sqrt(t + 1)
+        q = [s / 4, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s]
+    else:
+        i = int(np.argmax(np.diag(R)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        s = 2 * np.sqrt(1 + R[i, i] - R[j, j] - R[k, k])
+        q = np.zeros(4)
+        q[0] = (R[k, j] - R[j, k]) / s
+        q[1 + i] = s / 4
+        q[1 + j] = (R[j, i] + R[i, j]) / s
+        q[1 + k] = (R[k, i] + R[i, k]) / s
+    q = np.asarray(q, float)
+    return q / np.linalg.norm(q)
+
+
 def correzione_a(tempi_g, T_g, t):
     """Correzione (4x4) al tempo t, interpolata fra quelle dei gruppi (costante agli estremi)."""
     if t <= tempi_g[0]:
@@ -352,6 +378,11 @@ def main():
             T = correzione_a(tempi_g, T_g, f['tempo'])
             f['t'] = (T[:3, :3] @ np.array(f['t']) + T[:3, 3]).tolist()
             f['R'] = (T[:3, :3] @ np.array(f['R'])).tolist()
+            # anche la posa del drone (11 dicembre 2026): ricostruisci_mappa.pose_allo_scatto
+            # ricalcola la telecamera da p_corpo/q_corpo, e senza questo perdeva il raffinamento
+            if 'p_corpo' in f and 'q_corpo' in f:
+                f['p_corpo'] = (T[:3, :3] @ np.array(f['p_corpo']) + T[:3, 3]).tolist()
+                f['q_corpo'] = quat_da_rot(T[:3, :3] @ rot_da_quat(f['q_corpo'])).tolist()
             dst = os.path.join(uscita, 'fotogrammi', f['file'])
             if not os.path.exists(dst):
                 os.symlink(os.path.abspath(os.path.join(a.cartella, 'fotogrammi', f['file'])), dst)

@@ -1,0 +1,31 @@
+SUPERFICIE CON TEXTURE DALLE FOTO (11 dicembre 2026, pc-frasco), richiesta dell'utente dopo la prova
+dei voxel da 0.5 cm: invece di ~100 milioni di punti, la superficie del lidar con una texture fotografica.
+
+Script: ros2_ws/scripts/superficie_texture.py <run> [--texel 0.005] [--lato 8192] [--max_dist 8]
+        ros2_ws/scripts/anteprime_texture.py <run> <foto,foto,...>   (confronto e vista d'insieme)
+Uscita: <run>/postproduzione/superficie_texture/ superficie.obj + superficie.mtl + texture_<i>.jpg
+        (CloudCompare, MeshLab, Blender) e anteprime/.
+
+Metodo: per ogni triangolo della superficie (rel_mappa3d_1_1/mappa_realistica.ply) le due foto migliori
+(impronta del pixel piu' piccola: distanza / fx / coseno, bordi dell'immagine penalizzati; davanti
+alla telecamera, vista libera col raggio contro la superficie, fuori dalle pale delle eliche; pose
+allo scatto). I triangoli fotografati in riquadri di ~1000 m2, ognuno con un atlante UV (UVAtlas di
+Open3D) 8192x8192; ogni pixel della texture: punto 3D (raggi sul piano dell'atlante), colore
+bilineare dalla foto migliore del suo triangolo (la seconda se ci cade fuori, il colore dei vertici
+se nessuna); bordi delle isole allargati. Triangoli mai fotografati: grigi, senza texture.
+
+Parco, run 2026-12-10_2006 (volo parziale: caduta a 154 s; 592 foto):
+  superficie 295706 triangoli, 3329 m2; fotografati 108606 triangoli, 1353 m2
+  foto migliore per triangolo: impronta mediana 5.9 mm per pixel
+  2 riquadri da ~677 m2, 67-68% dell'atlante occupato -> 3.9 mm per pixel di texture
+  118 s in tutto (16 core); superficie.obj 20 MB, texture 8 + 6 MB (JPEG 90)
+Confronto (confronto_foto_vertici_texture.jpg, dalle pose delle foto 282 e 456): colore per vertice
+sfocato (asfalto senza grana, fanale spalmato, ombre impastate), texture quasi come la foto (grana
+dell'asfalto, fanale e ruota, ombre nette, disegni dei giochi). Vista d'insieme (insieme_texture.png):
+prato, vialetto, fontana, panchine, auto e giochi leggibili; grigio dove la webcam non ha mai visto
+(tetti, cime degli alberi, facciate lontane); chiazze chiare sulle chiome (cielo dietro le foglie
+proiettato sulla superficie del lidar, che per le chiome e' una bolla).
+Nota sulle anteprime: il renderer di Open3D prende i colori dei vertici come lineari; senza
+correzione la superficie per vertice esce sbiadita (corretto in anteprime_texture.py).
+
+Immagini qui (solo su pc-frasco): confronto_foto_vertici_texture.jpg, insieme_texture.png, f<foto>_*.png.

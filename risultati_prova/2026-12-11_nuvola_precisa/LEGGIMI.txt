@@ -1,0 +1,45 @@
+NUVOLA DI PUNTI PRECISA (11 dicembre 2026, pc-frasco), richiesta dell'utente: "una mappa nuvola di
+punti estremamente precisa" (riferimento: le nuvole di Elios 3 sul sito di Flyability).
+
+Catena, tutta dopo il volo e coi dati grezzi della run (POSTPRODUZIONE=1):
+  1. raffina_mappa.py <run>/grezzi --metodo grafo --gdl 4 --pavimento 0 --voxel_rif 0.05
+     (grafo delle pose con anelli: toglie la deriva fra i passaggi; ~6 minuti in cubicle_office)
+  2. nuvola_precisa.py <run>/grezzi/raffinata --piano 0.45
+     (toglie il rumore del lidar: punti proiettati sul piano locale delle celle da 2 cm, vicini dello
+     stesso lato; spigoli lasciati come sono; via i voxel visti una volta sola)
+  3. precisione_mappa3d.py <nuvola.ply> --mondo <run>/rel_mondo.sdf  (contro la geometria vera)
+  4. vista_nuvola.py <nuvola.ply> <png> [--soffitto 0.35]  (immagini in stile rilievo lidar: tutti i
+     punti, EDL, colori per quota, sfondo scuro)
+
+Run 2026-12-10_1823 (cubicle_office), distanza dalla geometria vera del mondo:
+  nuvola                                punti     mediana   p90    p95    <1 cm  <2 cm  <5 cm
+  di oggi (nuvola_completa, volo)       14.5 M    1.20 cm   3.46   4.18   42%    71%    97%
+  volo + togli-rumore                    9.6 M    0.49      2.71   3.43   66%    82%   100%
+  raffinata                             13.9 M    0.99      2.48   3.17   51%    82%    99%
+  raffinata + togli-rumore               8.8 M    0.48      1.37   1.72   80%    97%   100%
+  (per confronto la superficie mappa_realistica: 0.44 / 2.51 / 3.31 cm)
+Elios 3 dichiara +-1.8 cm per lo SLAM e +-6 mm di rumore del lidar (Ouster OS0-128): in simulazione
+(rumore del lidar 1 cm, nessun errore di calibrazione) siamo a 0.48 cm in mediana e 1.7 cm al 95%.
+Sul Mid-360 vero (2-3 cm di rumore) da rimisurare.
+
+Immagini (solo su pc-frasco): precisa_insieme.png (vista d'insieme senza soffitto), precisa_dentro.png
+(da dentro, all'altezza del drone), solo_toglirumore_insieme.png (senza raffinamento).
+La nuvola: risultati_prova/2026-12-10_1823_cubicle_office_lio_v2.0/postproduzione/nuvola_precisa.ply
+(149 MB; x y z, colore per quota, conteggio).
+
+NUVOLA DENSA A 5 mm (stesso giorno, richiesta dell'utente). Nuova opzione SCANSIONI_VOXEL di
+run_multi_exploration.sh (voxel di ogni scansione salvata; 0.005 = in pratica i punti grezzi del lidar).
+Run 2026-12-11_1116 (cubicle_office, 296.9 s, 100% foto, 0 urti): 3355 scansioni, 61.2 M punti (701 MB);
+raffina_mappa.py ... --voxel 0.005 (5 minuti; deriva corretta 5.5 cm in mediana, fino a 12 cm: piu' che
+nella 1823) e nuvola_precisa.py --min_conteggio 1 (piani su celle da 2 cm, 84% dei punti proiettati):
+  nuvola (run 1116)                       punti     mediana   p90    p95    <1 cm  <2 cm  <5 cm
+  densa raffinata                         54.5 M    0.78 cm   2.08   2.61   61%    89%   100%
+  DENSA PRECISA                           54.5 M    0.34      1.70   2.16   78%    94%   100%
+  densa precisa, voxel visti 2+ volte      4.6 M    0.26      1.16   1.66   88%    97%   100%
+A 5 mm quasi tutti i voxel sono visti una volta sola: il filtro sul conteggio toglie il 92% dei punti.
+Immagini: densa_5mm_insieme.png, densa_5mm_dentro.png (stesse viste di quelle a 2 cm).
+Nuvola: risultati_prova/2026-12-11_1116_cubicle_office_lio_v2.0/postproduzione/nuvola_precisa_5mm.ply
+(927 MB) e .bin per CloudCompare (873 MB). Solo su pc-frasco.
+
+Da migliorare: la coda (p95 2.2 cm) viene dai punti non proiettati (spigoli, 16%) e dai doppi strati
+rimasti dove la deriva era maggiore.

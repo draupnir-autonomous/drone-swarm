@@ -142,6 +142,7 @@ class Flusso:
     def __init__(self, drone):
         self.drone = drone
         self.storico = []          # (tempo nodo [s], posizione, quaternione wxyz)
+        self.attesa = None         # (messaggio, ora dello scatto): foto in attesa della sua posa
         self.ultimo_kf = None
         self.scansioni = 0
         self.fotogrammi = 0
@@ -229,6 +230,10 @@ class Registratore(Node):
                            np.array([q.w, q.x, q.y, q.z])))
         if len(fl.storico) > 400:
             del fl.storico[:100]
+        if fl.attesa is not None and fl.storico[-1][0] >= fl.attesa[1] + self.a.odom_ritardo:
+            m, t_scatto = fl.attesa
+            fl.attesa = None
+            self.fotogramma(m, fl, t_scatto)
 
     @staticmethod
     def posa(st, t):
@@ -339,7 +344,28 @@ class Registratore(Node):
         # cam_ritardo: lo scatto avviene prima della marca (esposizione e lettura del
         # fotogramma prima che cam2image metta l'ora); in simulazione 0.
         eta = min(max(ora_sim - stamp + self.a.cam_ritardo, 0.0), 2.0)
-        pc = self.posa(fl.storico, self.ora() - eta)
+        t_scatto = self.ora() - eta
+        # POSA ALLO SCATTO (11 dicembre 2026): la storia e' datata con l'ora d'ARRIVO di odom_world
+        # (il ponte dell'odometria rimarca le pose di FAST-LIO con this->now()); una posa arriva
+        # odom_ritardo dopo l'istante che descrive, e arriva a 10 Hz. Prima qui si prendeva la posa
+        # arrivata allo scatto, cioe' l'ULTIMA arrivata: in simulazione webcam e lidar scattano
+        # sulla stessa griglia di 0.1 s, e quella era la posa della scansione precedente, 100 ms
+        # prima della foto (verita' di Gazebo, run 1823, 1904, 2006 del 10 dic: imbardata sbagliata di
+        # 4-5 gradi in media, ~9 a piu' di 60 gradi/s; colori sbavati nella mappa). Ora la foto
+        # aspetta (al piu' una per drone) la posa arrivata a scatto + odom_ritardo, e la interpola.
+        # PROVATO con odom_ritardo 0.1 (run 2026-12-11_0958): posa 81 ms DOPO lo scatto, quindi
+        # il ritardo vero e' ~20 ms (100 - 81).
+        if fl.storico[-1][0] < t_scatto + self.a.odom_ritardo:
+            if fl.attesa is not None:        # la precedente non ha avuto la sua posa: la migliore che c'e'
+                m0, t0 = fl.attesa
+                self.fotogramma(m0, fl, t0)
+            fl.attesa = (m, t_scatto)
+            return
+        self.fotogramma(m, fl, t_scatto)
+
+    def fotogramma(self, m, fl, t_scatto):
+        """Salva la foto (se e' un fotogramma chiave) con la posa del drone al suo scatto."""
+        pc = self.posa(fl.storico, t_scatto + self.a.odom_ritardo)
         if pc is None:
             return
         p, q = pc
@@ -379,7 +405,7 @@ class Registratore(Node):
                                     # telecamera se le misure si correggono dopo il volo
                                     'p_corpo': p.tolist(), 'q_corpo': q.tolist(),
                                     # stesso orologio delle scansioni (raffina_mappa.py)
-                                    'tempo': self.ora() - eta})
+                                    'tempo': t_scatto})
         fl.fotogrammi += 1
         fl.ultimo_kf = (t_cam, r_cam)
 
@@ -428,6 +454,9 @@ class Registratore(Node):
                                       'cam_giu_gradi': math.degrees(self.cam_pitch),
                                       'cam_hfov_gradi': math.degrees(self.cam_hfov),
                                       'cam_ritardo': self.a.cam_ritardo,
+                                      # presente = pose gia' allo scatto (ricostruisci_mappa.py
+                                      # corregge solo le run di prima, senza questo campo)
+                                      'odom_ritardo': self.a.odom_ritardo,
                                       'lidar_offset': [float(v) for v in self.lidar_off]},
                        'fotogrammi': self.fotogrammi}, f)
         print(f'[registra_mappa] salvati {len(self.chiavi)} voxel da {self.scansioni} scansioni '
@@ -467,6 +496,10 @@ def main():
                     help='campo di vista orizzontale della telecamera [gradi]')
     ap.add_argument('--cam_ritardo', type=float, default=0.0,
                     help='ritardo fra scatto e marca temporale del fotogramma [s]')
+    ap.add_argument('--odom_ritardo', type=float, default=0.02,
+                    help='ritardo con cui arrivano le pose di odom_world rispetto all\'istante che '
+                         'descrivono [s]: ~0.02 misurato in simulazione l\'11 dicembre 2026 (pose delle '
+                         'foto contro la verita\' di Gazebo); sul drone vero da rimisurare')
     ap.add_argument('--ruota', type=int, default=0, choices=(0, 90, -90),
                     help='webcam montata girata (in verticale): fotogrammi ruotati di 90 gradi '
                          '(antiorario) o -90 (orario) prima di usarli; --cam_hfov e\' allora il campo '

@@ -29,7 +29,7 @@ import open3d as o3d
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ricostruisci_mappa import maschera_eliche  # noqa: E402
+from ricostruisci_mappa import maschera_eliche, pose_allo_scatto  # noqa: E402
 
 
 def scrivi_ply(percorso, xyz, rgb, foto):
@@ -48,13 +48,17 @@ def scrivi_ply(percorso, xyz, rgb, foto):
         dati.tofile(f)
 
 
-def colora_punti(xyz, run, max_dist, eliche=True):
-    """Somma pesata dei colori dei fotogrammi per ogni punto; ritorna (rgb medio, peso)."""
-    grezzi = os.path.join(run, 'grezzi')
-    dati = json.load(open(os.path.join(grezzi, 'fotogrammi', 'pose.json')))
+def colora_punti(xyz, run, max_dist, eliche=True, cartella_foto=None, superficie=None):
+    """Somma pesata dei colori dei fotogrammi per ogni punto; ritorna (rgb medio, peso).
+    cartella_foto: fotogrammi e pose.json (di serie <run>/grezzi/fotogrammi; per una nuvola raffinata
+    <run>/grezzi/raffinata/fotogrammi, con le pose corrette); superficie: la superficie per la vista
+    libera (di serie quella del volo, rel_mappa3d_1_1/mappa_realistica.ply)."""
+    cartella_foto = cartella_foto or os.path.join(run, 'grezzi', 'fotogrammi')
+    dati = json.load(open(os.path.join(cartella_foto, 'pose.json')))
     info, tele = dati['fotogrammi'], dati.get('telecamera', {})
+    info, _ = pose_allo_scatto(info, dati.get('telecamera'))
     eliche = eliche and not tele.get('reale', False)
-    mesh = o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
+    mesh = o3d.io.read_triangle_mesh(superficie or os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
     scena = o3d.t.geometry.RaycastingScene()
     scena.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
     somma = np.zeros((len(xyz), 3), np.float32)
@@ -121,7 +125,7 @@ def colora_punti(xyz, run, max_dist, eliche=True):
         # vista libera: la superficie non e' davanti al punto (tolleranza di ricostruisci_mappa.py)
         vis = colpo >= dd - (0.04 + 0.03 * dd)
         idx, sel, dd = idx[vis], sel[vis], dd[vis]
-        img = np.asarray(Image.open(os.path.join(grezzi, 'fotogrammi', f['file'])).convert('RGB'))
+        img = np.asarray(Image.open(os.path.join(cartella_foto, f['file'])).convert('RGB'))
         uu, vv = u[sel].astype(int), v[sel].astype(int)
         col = img[vv, uu].astype(np.float32)
         r2 = ((u[sel] - f['cx']) / (f['w'] / 2)) ** 2 + ((v[sel] - f['cy']) / (f['h'] / 2)) ** 2

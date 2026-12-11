@@ -5,8 +5,10 @@ nuvola completa colorata di una run (postproduzione.py prima): un giro attorno a
 lungo il percorso del drone, visto da dietro. Si guarda anche dove la grafica 3D non c'e' (desktop
 remoto, browser senza WebGL).
 
-Uso: video_nuvola.py <cartella_run> [--larghezza 1920] [--altezza 1080] [--giro 10] [--volo 24]
-Esce in <run>/postproduzione/volo.mp4 (H.264, 30 fotogrammi al secondo).
+Uso: video_nuvola.py <cartella_run> [--modo superficie|texture|punti] [--larghezza 1920] [--altezza 1080]
+                     [--giro 10] [--volo 24]
+Esce in <run>/postproduzione/volo.mp4 (volo_texture.mp4, volo_punti.mp4 con gli altri modi; H.264,
+30 fotogrammi al secondo).
 """
 import argparse
 import json
@@ -47,9 +49,11 @@ def main():
     ap.add_argument('--giro', type=float, default=10.0, help='secondi del giro attorno alla mappa')
     ap.add_argument('--volo', type=float, default=24.0, help='secondi del volo lungo il percorso')
     ap.add_argument('--fps', type=int, default=30)
-    ap.add_argument('--modo', choices=('superficie', 'punti'), default='superficie',
+    ap.add_argument('--modo', choices=('superficie', 'texture', 'punti'), default='superficie',
                     help='superficie: la mappa ricostruita e colorata (rel_mappa3d_1_1), piena, con luce '
-                         'e ombre; punti: la nuvola, che da vicino resta rada (limite dei punti qui sotto)')
+                         'e ombre; texture: la superficie con le texture delle foto (superficie_texture.py), '
+                         'senza luce aggiunta (le ombre sono gia\' nelle foto), inquadrata sulla parte '
+                         'fotografata; punti: la nuvola, che da vicino resta rada (limite dei punti qui sotto)')
     ap.add_argument('--punti', type=int, default=2_000_000,
                     help='punti nel video: oltre 2-3 milioni in tutto (anche divisi in piu\' oggetti) il '
                          'renderer fuori schermo di Open3D 0.20 da\' solo nero')
@@ -61,7 +65,21 @@ def main():
     tutti = np.nonzero(xyz[:, 2] < zmax - 0.35)[0]   # senza soffitto: dall'alto coprirebbe tutto
     info = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))['fotogrammi']
     percorso = liscia(np.array([f['p_corpo'] for f in info if 'p_corpo' in f], np.float64))
+    # Solo il volo: via decollo e atterraggio (o caduta) agli estremi del percorso.
+    alto = np.nonzero(percorso[:, 2] > 0.5 * np.median(percorso[:, 2]))[0]
+    if len(alto) > 10:
+        percorso = percorso[alto[0]:alto[-1] + 1]
     lo, hi = xyz[tutti].min(0), xyz[tutti].max(0)
+    modello = None
+    if a.modo == 'texture':
+        # superficie con le texture delle foto (superficie_texture.py); inquadratura sulla parte con
+        # texture: all'aperto la nuvola arriva a 55 m e il giro restava lontanissimo
+        modello = o3d.io.read_triangle_model(os.path.join(post, 'superficie_texture', 'superficie.obj'))
+        for m in modello.materials:
+            m.shader = 'defaultUnlit'
+        con_texture = [mi.mesh for mi in modello.meshes if modello.materials[mi.material_idx].albedo_img is not None]
+        vv = np.concatenate([np.asarray(m.vertices) for m in con_texture]) if con_texture else xyz[tutti]
+        lo, hi = np.percentile(vv, 1, axis=0), np.percentile(vv, 99, axis=0)
     centro = (lo + hi) / 2
     est = max(hi[0] - lo[0], hi[1] - lo[1])
     su = np.array([0.0, 0.0, 1.0])
@@ -72,7 +90,10 @@ def main():
         r = rendering.OffscreenRenderer(a.larghezza, a.altezza)
         r.scene.set_background([0.035, 0.05, 0.075, 1.0])
         m = rendering.MaterialRecord()
-        if a.modo == 'superficie':
+        if a.modo == 'texture':
+            r.scene.add_model('mappa', modello)
+            via = tutti
+        elif a.modo == 'superficie':
             # la superficie colorata dalle foto, senza soffitto, con luce del sole e ombre morbide
             mesh = o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
             v = np.asarray(mesh.vertices)
@@ -99,8 +120,8 @@ def main():
         r.setup_camera(45.0, centro, centro + np.array([-20.0, -20.0, 20.0]), su)
         for _ in range(60):                         # riscaldamento: i primi disegni escono neri
             if np.asarray(r.render_to_image()).max() > 0:
-                print(f'[video] {"superficie" if a.modo == "superficie" else f"{len(via)} punti"} (soffitto tolto)',
-                      flush=True)
+                print(f'[video] {a.modo if a.modo != "punti" else f"{len(via)} punti"}'
+                      f'{"" if a.modo == "texture" else " (soffitto tolto)"}', flush=True)
                 return r
         return None
 
@@ -156,12 +177,13 @@ def main():
         if (k + 1) % 150 == 0:
             print(f'[video] volo {k + 1}/{passi}', flush=True)
 
-    uscita = os.path.join(post, 'volo.mp4')
+    uscita = os.path.join(post, 'volo.mp4' if a.modo == 'superficie' else f'volo_{a.modo}.mp4')
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(a.fps), '-i',
                     os.path.join(cartella, 'f_%05d.png'), '-c:v', 'libx264', '-preset', 'slow',
                     '-pix_fmt', 'yuv420p', '-crf', '23', '-movflags', '+faststart', uscita], check=True)
     shutil.rmtree(cartella, ignore_errors=True)
     print(f'[video] {uscita} ({n} fotogrammi, {n / a.fps:.0f} s)', flush=True)
+    os._exit(0)      # niente distruttori di Open3D: col modello con texture si fermava all'uscita
 
 
 if __name__ == '__main__':

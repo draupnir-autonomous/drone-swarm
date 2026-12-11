@@ -19,11 +19,10 @@ RISULTATI
   superficie a 5 mm e' piena e liscia dove i voxel da 2 cm sono a quadretti, MA i colori sono
   sbavati (rosso del fanale spalmato sulla carrozzeria) e la vista dalla posa del fotogramma e'
   ruotata di ~10 gradi rispetto alla foto vera.
-- CAUSA PROBABILE dello sbavamento: sfasamento di tempo fra foto e posa. Il fotogramma 282 e' stato
-  scattato in piena imbardata (83-97 gradi/s, IMBARDATA_MAX=1.5): 10 gradi = ~0.1 s, mezzo periodo
-  della webcam a 5 Hz. cam_ritardo in pose.json e' 0.0. Da verificare: tarare il ritardo (massima
-  coerenza fra foto vicine) o scartare per il colore le foto in rotazione veloce. Vale per TUTTE le
-  mappe colorate (anche cubicle_office), non solo per questa prova.
+- CAUSA dello sbavamento (trovata e corretta l'11 dicembre): ogni foto aveva la posa del drone di
+  100 ms prima dello scatto (vedi risultati_prova/2026-12-11_sfasamento_foto/LEGGIMI.txt). Con le
+  pose allo scatto la mappa combacia con la foto e i colori non sono piu' spalmati
+  (prima_dopo_f282.jpg).
 - MONDI SENZA TEXTURE: cubicle_office, rampe, office_small sono grigi uniformi: li' 0.5 cm sarebbe
   identico a 2 cm. Solo il parco ha texture (auto, asfalto, giochi, alberi).
 - Cubicle intero a 0.5 cm: ~100 M punti (1.6 GB); meglio una superficie con texture dalle foto
