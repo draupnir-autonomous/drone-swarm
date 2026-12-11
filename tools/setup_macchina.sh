@@ -59,7 +59,7 @@ if [ "$DIPENDENZE" = 1 ]; then
   fi
   # Uguali su Jetson e PC. I due script sopra hanno elenchi di pacchetti diversi: rosdep
   # installa quelli dichiarati nei package.xml del workspace, qualunque sia l'architettura.
-  passo "Dipendenze comuni: rosdep del workspace, SciPy, Open3D 0.20.0 (come sulla Jetson)"
+  passo "Dipendenze comuni: rosdep del workspace, SciPy, Open3D 0.20.0 (come sulla Jetson), pyulog"
   ( set +u; source /opt/ros/jazzy/setup.bash; set -u
     rosdep install --from-paths ros2_ws/src --ignore-src -r -y --rosdistro jazzy \
       --skip-keys "cmake_modules" ) || echo "ATTENZIONE: rosdep non ha installato tutto (vedi sopra)."
@@ -68,6 +68,12 @@ if [ "$DIPENDENZE" = 1 ]; then
   # ricostruisci_mappa.py. Stessa versione della Jetson; c'e' la ruota sia aarch64 sia x86_64.
   python3 -c "import open3d" 2>/dev/null \
     || python3 -m pip install --user --break-system-packages open3d==0.20.0
+  # Misura e registrazione delle run (11 dicembre 2026): riassunto_missioni.py, ritardo_foto.py e le
+  # altre analisi leggono il .ulg con pyulog; registra_mappa.py salva le foto con Pillow; i grafici
+  # delle analisi usano matplotlib.
+  sudo apt-get install -y python3-pil python3-matplotlib
+  python3 -c "import pyulog" 2>/dev/null \
+    || python3 -m pip install --user --break-system-packages pyulog
 fi
 
 if [ "$COMPILA" = 1 ]; then

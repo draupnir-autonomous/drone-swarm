@@ -1,6 +1,6 @@
 # Piano: esplorazione EPIC + mete scelte da una rete ad attenzione
 
-> Scritto il 30 novembre 2026, ramo `esplorazione-epic-rl`. Sostituisce C²-Explorer, il cui
+> Scritto il 30 novembre 2026, ramo `esplorazione-epic-rl` (dall'11 dicembre `lavoro-2026-12-11`). Sostituisce C²-Explorer, il cui
 > ultimo stato è nel tag git `c2x-explorer-finale` (e nella cartella `Drone_SWARM`).
 
 ## Obiettivo

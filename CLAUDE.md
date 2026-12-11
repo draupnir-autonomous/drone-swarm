@@ -3,7 +3,8 @@
 Esplorazione autonoma 3D con drone su **ROS2 Jazzy + PX4 v1.17 + Gazebo Harmonic**, Ubuntu 24.04,
 con volo senza GPS (FAST-LIO2) e mappa 3D colorata dalla webcam. Si parla italiano.
 
-**Dal 30 novembre 2026, ramo `esplorazione-epic-rl`: si rifonda il pianificatore.** C²-Explorer è
+**Dal 30 novembre 2026 si rifonda il pianificatore** (ramo `esplorazione-epic-rl`, confluito l'11
+dicembre nel ramo di lavoro `lavoro-2026-12-11`, che ha tutto; `main` resta al 22 novembre). C²-Explorer è
 tolto (tag `c2x-explorer-finale`); il nuovo è EPIC + mete scelte da una rete ad attenzione
 (attore-critico sul grafo, come ARiADNE / Yang et al. 2026), lidar inclinato di 45°, colorabilità
 altissima. Il piano, con fasi e criteri di chiusura, è in `PIANO_EPIC_RL.md`: leggerlo prima di

@@ -2,8 +2,8 @@
 
 > **Aggiornato:** 2026-12-11 12:15 · **macchina:** pc-frasco (`ms-7e59`, x86_64, Ryzen 9 9950X, RTX 5070
 > 12 GB, 30 GB RAM) · **cartella:** `~/Documents/Drone_AI_30-11-2026` · **ramo:** `lavoro-2026-12-11`
-> (NUOVO, chiesto dall'utente l'11 dic: tutto il lavoro dal 30 nov, cioe' `esplorazione-epic-rl` 821ab3d + il commit
-> dell'11 dic; `main` non si tocca)
+> (chiesto dall'utente l'11 dic: TUTTO il lavoro dal 7 nov; il vecchio ramo `esplorazione-epic-rl`, gia'
+> tutto qui dentro, e' stato cancellato da GitHub; `main` resta al 22 nov e non si tocca)
 > Lo riscrive Claude con `/consegne` a fine lavoro e lo legge con `/riprendi`. Resta sotto ~120 righe.
 
 ## Obiettivo in corso
@@ -53,7 +53,11 @@ essere quelle due mappe". Prima: "una mappa nuvola di punti estremamente precisa
 4. Le due mappe finali del parco: immagini (vista_nuvola, anteprime_texture), video, .bin per CloudCompare;
    poi un comando unico di post-produzione che le fa da sole a fine run.
 5. Scrivere la correzione della caduta (ponte + suoloCella), compilare, 3 run nel parco + 1 rampe.
-6. In sospeso da prima: LingBot-Map (permesso di scaricare), fine del giro vicino a casa, FAST-LIO sulla
+6. **Jetson** (l'utente vuole farci girare tutto): `git fetch origin && git switch lavoro-2026-12-11`,
+   `bash tools/setup_macchina.sh --dipendenze` (ora anche pyulog, Pillow, matplotlib) e `--compila`. EPIC
+   (`esploratore`) non e' mai stato compilato su aarch64: niente codice SSE/AVX ne' -march nel
+   workspace; il profilo JETSON=1 e' di serie su aarch64. Poi una missione corta e i tempi per scansione.
+7. In sospeso da prima: LingBot-Map (permesso di scaricare), fine del giro vicino a casa, FAST-LIO sulla
    Jetson vera, ricostruzione delle rampe da 15 minuti.
 
 ## Attenzione

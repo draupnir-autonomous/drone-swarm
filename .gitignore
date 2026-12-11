@@ -44,7 +44,7 @@ CLAUDE.local.md
 patches/px4/backup/
 /_git_annidati_backup/
 
-# --- ambiente di addestramento (fase 4): modulo compilato e dati generati, si rifanno ---
+# --- ambiente di addestramento (fase 4): modulo compilato e dati generati (36 GB), si rifanno ---
+# (i modelli addestrati addestramento/modelli/*.pt invece si tengono: pochi MB, ore di addestramento)
 addestramento/build/
 addestramento/dati/
-addestramento/modelli/*.pt
