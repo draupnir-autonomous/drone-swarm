@@ -158,6 +158,13 @@
       vel_min: 0.3
       orizzonte: 3.0
       vel_ridotta: 0.3
+      # in moto (oltre vel_min) la prua resta entro `cono` gradi dalla velocita': la rotazione verso
+      # l'imbardata della meta che non ci sta si fa all'arrivo, da fermi (0 = come EPIC: si gira
+      # durante l'avvicinamento e il controllo qui sopra rallenta; 12 dicembre 2026)
+      cono: 60.0
+      # lo stesso cono anche in viaggio (prua avanti e foto in volo): 0 = nessuno (con 60 la webcam
+      # fotografa meno in volo e servono piu' mete foto: run 2026-12-12_2005-2025)
+      cono_viaggio: 0.0
     # Spostamenti brevi (planner_manager.cpp: calculateTimelb, YawTrajOpt, planExploreTraj): sotto
     # `lunghezza` m in orizzontale l'imbardata va dritta alla finale invece di girarsi verso il
     # moto; le direzioni del moto per il tempo minimo d'imbardata si prendono a `tratto` m; se
@@ -165,17 +172,86 @@
     # Impegno sulla meta del giro classico (fast_exploration_manager.cpp, planGlobalPath): la meta
     # scelta resta la prima del giro finche' esiste, finche' il drone non e' a `raggio` m e finche'
     # il suo costo non supera `crescita` volte quello della scelta piu' `margine` s (3 dic 2026).
+    # Ispezione degli oggetti riconosciuti (14 dicembre 2026, include/epic_planner/ispezione.h): la
+    # accende il lancio quando la missione ha OGGETTI. Giro a `distanza` m dall'ingombro (raggio fra
+    # raggio_min e raggio_max), una tappa ogni `passo` m d'arco, quota `sopra` m sopra la cima (fino a
+    # `rialzo` m sopra la quota di volo), tappe ad almeno `sicurezza` m dagli ostacoli, al massimo `vel` m/s, `avanti`
+    # tappe per piano; tappa raggiunta entro `tolleranza` m; giro lasciato dopo `tempo_max` s; oggetti
+    # piu' lontani di `portata` m dal drone si rimandano. `anelli` 2 (14 dicembre 2026, webcam dritta: 54
+    # gradi di campo verticale): un anello basso a `basso_frazione` dell'altezza sopra la base (fra
+    # `basso_min` e `basso_max` m, mai sotto il pavimento della fascia) per i fianchi fino a terra e uno
+    # alto con la cima `alto_angolo` gradi sotto l'orizzonte per il tetto; 1 = l'anello solo sopra la
+    # cima di prima. `vel` 1.0 (era 0.8): a 30 fps le foto restano fitte (una ogni ~10 cm).
+    ispezione:
+      attiva: false
+      distanza: 1.5
+      raggio_min: 1.5
+      raggio_max: 6.0
+      passo: 1.2
+      sopra: 0.4
+      vel: 1.0
+      sicurezza: 0.8
+      tolleranza: 0.6
+      tempo_max: 150.0
+      portata: 40.0
+      avanti: 3
+      rialzo: 1.2
+      anelli: 2
+      basso_frazione: 0.6
+      basso_min: 0.7
+      basso_max: 1.1
+      alto_angolo: 25.0
+    # Il nodo della meta prende imbardata e tipo del punto di vista scelto (14 dicembre 2026; false =
+    # come prima: restavano 0, e il passaggio in volo sulle mete foto non scattava mai)
+    meta:
+      copia: true
     impegno:
       attivo: true
       raggio: 0.5
       crescita: 1.5
       margine: 3.0
+      # la meta impegnata si riconosce fra i punti di vista nuovi entro `tolleranza` m (stesso tipo
+      # oltre 0.5; 12 dicembre 2026). 1.5 di serie dal 14 dicembre (provata dal 12: meno cambi di meta)
+      tolleranza: 1.5
+    # Navigazione senza giri e senza ritorni (12 dicembre 2026, fast_exploration_manager.cpp: yawMeta,
+    # penalitaInversione). `prua.frontiera_libera`: le mete di frontiera non impongono l'imbardata (il
+    # lidar vede a 360 gradi): il drone guarda dove va, le mete per la webcam tengono la loro.
+    # `inversione`: il primo tratto verso una meta costa in piu' peso x |v| (1 - cos angolo) / acc
+    # secondi, il tempo di frenare e ripartire contro il moto attuale (0 = spenta). Prima: 26-29
+    # inversioni a missione in cubicle_office, 34.8 giri d'imbardata (scripts/inversioni.py).
+    # di serie false dal 14 dicembre: con la prua libera piu' giri d'imbardata (41-44) e niente guadagno
+    prua:
+      frontiera_libera: false
+    inversione:
+      peso: 2.0
+      acc: 2.0
+    # Fine del giro (planGlobalPath): con `verso_casa` > 0 il ritorno alla partenza entra nel giro
+    # (peso x tempo in linea d'aria), cosi' l'ultima meta e' vicina a casa; 0 = come EPIC, il giro
+    # finisce sulla meta piu' lontana dal drone.
+    giro:
+      verso_casa: 0.0
+      # giro per zone: ogni passaggio fra quadrati di `zona_lato` m costa `zona_peso` s (0 = spento)
+      zona_lato: 6.0
+      zona_peso: 0.0
+      # continuita': la prima meta ancora esistente del giro precedente parte avvantaggiata di tanti
+      # s sulle altre (0 = giro rifatto da capo a ogni ciclo, come EPIC)
+      continuita: 0.0
     # Traiettoria oltre il tetto di velocita' (planExploreTraj): stirata nel tempo fino a questo
     # fattore, oltre rifatta con un tetto piu' basso (3 dicembre 2026).
     # Foto in volo (planner_manager.cpp, YawTrajOpt): nei trasferimenti la prua puo' lasciare la
     # direzione del moto fino a `deviazione` gradi verso le zone non fotografate (0 = spenta).
+    # 60 di serie dal 14 dicembre (configurazione migliore dal 9 dicembre)
     foto_in_volo:
-      deviazione: 0.0
+      deviazione: 60.0
+      # isteresi: la deviazione scelta resta finche' rende piu' di `margine` campioni della prua
+      # dritta; un'altra la sostituisce solo con `margine` campioni in piu' (0 = come prima)
+      margine: 0
+    # Volo continuo (12 dicembre 2026, planner_manager.cpp planExploreTraj, fsm_utils.cpp): `tratto` m/s
+    # alla fine dei tratti accorciati (0 = fermi, come EPIC), `frontiera` m/s d'arrivo sulle mete di
+    # frontiera verso la meta dopo (svolta entro 60 gradi). Le mete foto: foto.vel_passaggio.
+    volo_continuo:
+      tratto: 0.0
+      frontiera: 0.0
     velocita:
       stiramento_max: 1.3
     breve:
@@ -217,14 +293,18 @@
       portata: 8.0
       raggi_h: 48
       raggi_v: 36
-      min_celle: 6
+      # zone da fotografare: almeno min_celle celle da 0.4 m (12 = ~2 m2; 6 fino al 14 dicembre 2026).
+      # cubicle_office, macchina pulita: 6 -> 457 m, 334 s, 99.3% della mappa colorata, p95 5.2 cm (6 run);
+      # 12 -> 378 m, 255 s, 99.2%, p95 6.4 cm (5 run); 24 -> 355 m, 214 s, 96% (3); strato spento
+      # (foto.attiva false) -> 291 m, 170 s, 94-97% (3)
+      min_celle: 12
       quota_min: -0.3
       quota_max: 3.0
       max_zone: 16
       periodo: 2.0
       blocco: 2.0
       raggio_min: 2.0
-      raggio_max: 4.5
+      raggio_max: 6.0
       # cerchi di candidati da raggio_min a raggio_max (2 cerchi, 2.0 e 3.5 m, fino al 9 dicembre:
       # alla quota unica le pareti alte delle zone senza punto di vista si vedevano solo da piu'
       # lontano) e, col volo a quota dal suolo, livello alto rialzo m sopra solo per le zone che
@@ -249,7 +329,7 @@
       # zone piu' vicine, al massimo max_viste punti per giro, ciascuno con almeno min_copertura
       # campioni nuovi.
       max_viste: 16              # 6 fino al 10 dicembre 2026: vedi ViewpointManager.local_tsp_size
-      min_copertura: 3
+      min_copertura: 8           # 3 fino al 14 dicembre 2026 (insieme a min_celle 12)
       campioni_zona: 8
       # zone a gruppi di max_zone, dalle piu' vicine, finche' non ci sono max_viste punti di vista
       # o non passano tempo_max s di calcolo

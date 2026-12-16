@@ -1,0 +1,99 @@
+WEBCAM DRITTA A 30 FPS, ISPEZIONE A DUE ANELLI, GEMELLI DOPO L'ATTERRAGGIO (14 dicembre 2026, sera)
+
+Richiesta dell'utente: la TOALLIN 2K e' montata in orizzontale; usare la risoluzione massima e tutti i 30
+fps per la mappa e per gli oggetti, i 92 gradi di campo, anche la telecamera a infrarossi; trovato un
+oggetto d'interesse si interrompe la mappa, ci si muove attorno per vederne ogni parte, poi si riprende.
+Poi: "non deve per forza generare il gemello mentre e' in volo il drone, ma si puo' salvare tutto il
+necessario e farlo al momento dell'atterraggio".
+
+MODIFICHE
+- Modello x500_mid360: webcam 2560x1440, 84.1 gradi orizzontali (92 in diagonale), 30 Hz (era girata:
+  1440x2560, 53.8 gradi, 5 Hz). Telecamera a infrarossi simulata (camera_ir_link, 640x360 L8, 30 Hz, 72
+  gradi, 2.5 cm a destra: misure ASSUNTE), disegnata solo se qualcuno la ascolta (IR=1).
+- YOLO11n riesportato in ONNX 384x640 (orizzontale); rilevatore ~16 ms a fotogramma 2560x1440 sulla CPU
+  del PC (Image.reduce prima del bilineare; JPEG decodificati gia' ridotti col draft).
+- registra_mappa.py: coda delle foto in attesa della posa (a 30 fps piu' d'una alla volta), fotogramma
+  chiave = il piu' nitido della finestra (varianza del laplaciano), foto fitte durante le ispezioni
+  (0.08 m / 2.5 gradi, marcate con l'oggetto in pose.json), JPEG della webcam vera salvati senza
+  ricompressione (--compresso), infrarossi (--ir: il fotogramma piu' vicino entro 40 ms, con la sua posa).
+- Ispezione a due anelli (ispezione.anelli 2): basso a 0.6 dell'altezza sopra la base (0.7-1.1 m, mai
+  sotto il pavimento della fascia: 1.05 m nel parco) e alto con la cima 25 gradi sotto l'orizzonte;
+  ispezione.vel 1.0 (era 0.8). Tappe fuori dalla zona scartate subito.
+- Gemelli e video (giro.mp4) dopo l'atterraggio, in run_multi_exploration.sh; gemello_digitale.py conta
+  le foto d'ispezione usate e prende dagli infrarossi i pixel bui (--ir_scuro 25).
+- Drone vero: scripts/cattura_webcam.py (ffmpeg legge l'MJPEG 2560x1440 a 30 fps senza decodificarlo;
+  infrarossi in GREY), di serie in run_reale_exploration.sh (CAMERA_CATTURA=ffmpeg, CAMERA_IR_DEV).
+  Provato solo con una sorgente finta (testsrc2 di ffmpeg: 30 fps, 200+200 fotogrammi): NON sulla webcam.
+
+MISURE (un drone, PC ms-7e59)
+- Costo dei 30 fps a piena risoluzione: RTF 1.00 (Gazebo ~90% di un core, ponte della telecamera ~20%).
+- cubicle_office, run 2026-12-14_1800 (VEL_MAX 2, min_celle 12): 254 s, 405 m, 98% fotografato, 0 urti.
+  Webcam girata, stessa configurazione (5 run): 255 s, 378 m, 99.2%. Pose delle foto contro la verita':
+  imbardata 0.32 gradi media, p95 0.68.
+- Parco, run 2026-12-14_1720 (un anello, webcam girata) contro 2026-12-14_1814 (due anelli, webcam dritta
+  30 fps), VOLO_SUOLO=0, VEL_MAX 1.5, YOLO11n:
+    esplorazione 472 / 503 s, 455 / 484 m, 0 urti in entrambe, finite per "nessuna frontiera";
+    giri d'ispezione: idrante 24 / 30 s, auto 32-43 / 56-64 s, auto al bordo della zona 38 / 102 s (tre
+    tappe fuori zona provate e saltate: ora scartate subito); un cespuglio preso per un'auto, ispezionato
+    47 s (19 viste in 130 s: ora la conferma vuole 10 viste in 2 s);
+    mappa colorata 84% / 76%: la differenza e' tutta sopra i 3.5 m (chiome, tetti: grigi 46% / 76%);
+    sotto i 3.5 m la webcam dritta colora uguale o meglio (0.3-1 m: grigi 10% / 6%, 1-2 m: 6% / 4%).
+    Cosi' montata vede fino a 18 gradi sopra l'orizzonte (girata 33): inclinarla meno o volare piu' alti
+    per le parti alte.
+  Gemelli (errore di FORMA dopo l'allineamento rigido al modello vero, mediano/p95; copertura della
+  superficie visibile da quote raggiungibili, >= 1 m; foto usate; pixel della texture):
+    utilitaria  0.28/1.02 cm, 76%, 123 foto, 1.8 mm  ->  0.34/1.17 cm, 81%, 507 foto (498 d'ispezione), 1.7 mm
+    idrante     0.35/1.09 cm, 76%,  77 foto, 2.5 mm  ->  0.34/1.03 cm, 75%, 246 foto (240), 1.3 mm
+    SUV         0.31/1.09 cm, 69%, 180 foto, 2.2 mm  ->  0.33/1.06 cm, 76%, 762 foto (706), 2.1 mm
+    auto rossa  0.28/0.91 cm, 71%,  85 foto, 2.1 mm  ->  0.31/0.91 cm, 68%, 534 foto (515), 1.8 mm
+  Parte bassa (sotto il 60% dell'altezza) coperta: utilitaria 60 -> 69%, SUV 49 -> 60%; la parte alta
+  era gia' al 96-100%. L'errore "assoluto" (senza allineamento: 0.7-1.3 cm) contiene la deriva di
+  FAST-LIO in quel momento, 1.6-2.9 cm di spostamento dell'intero oggetto.
+- Tempo dei gemelli dopo l'atterraggio: 1341 s per 5 oggetti (era ~500 s): ~3400 fotogrammi, quelli
+  d'ispezione decodificati a piena risoluzione. Va accelerato prima della Jetson.
+- Rilevatore in volo: 5226 foto elaborate in ~560 s, cioe' ~9 al secondo, non 30: prendeva la piu'
+  recente con la posa (una per posa arrivata, 10 Hz). Ora le elabora tutte in ordine (si salta solo se
+  resta indietro di 6).
+
+15 DICEMBRE (mattina, dopo un riavvio della macchina)
+- Missione 2026-12-14_1859 (IR=1, tappe fuori zona scartate, rilevatore su tutte le foto): rilevatore a ~21
+  foto/s (prima 9); auto al bordo 58 s invece di 102, ma tetto coperto all'83% contro 97 (un terzo del giro
+  saltato: ora le tappe si stringono di 0.5-1 m invece di sparire); cespuglio confermato di nuovo (5 viste/s
+  su ~21, alto 0.59 m): ora la conferma vuole il 40% delle foto elaborate in 2 s e, per le auto, 1 m
+  d'altezza; nella missione 2026-12-15_1049 il cespuglio (0.56 m, 7 viste/s) e' rimasto "visto".
+- Infrarossi simulati: il ripiego "pixel buio -> grigio dell'infrarosso se piu' luminoso" metteva 363 mila
+  pixel grigi sull'idrante rosso; ora solo se l'infrarosso e' piu' luminoso di 40 (su 255) e mai al posto
+  del colore dei punti. In simulazione l'infrarosso e' la stessa scena in grigio: non deve cambiare niente.
+- Cambio d'anello: in verticale traiettorie nulle (0.00 m in pianta), in diagonale su un passo (1.9 m su
+  1.15 m da 1.05 m) "current position not in corridor" e giro scaduto (utilitaria, 2026-12-15_1049); ora a
+  spirale su tre passi d'arco, provato senza simulazione (37 tappe).
+- Disegno dei gemelli: il disegno fuori schermo di Open3D (Filament) altera i colori (texture: 120 -> 83,
+  255 -> 201; colori per vertice: 120 -> 197); anteprime e video erano piu' scuri delle foto.
+  scripts/disegno_esatto.py (raggi + texture, esatto sulla rampa di grigi) per anteprime, video e
+  scripts/fotoconsistenza.py: gemello disegnato dalle pose delle foto d'ispezione contro le foto vere.
+  SUV della 1814: errore medio 6.3/255 (PSNR 24.4 dB) col disegno esatto, 22.5 con Filament.
+- Lidar per il gemello (richiesta dell'utente: risoluzione piu' alta e tutte le foto): in registrazione
+  ogni scansione resta gia' intera a 0.5 cm (~10 500 punti a scansione su 19 200 raggi, gli altri vanno
+  in cielo; a 1.5 m i punti di una scansione distano 2.5-3 cm). Nel gemello (fusione delle scansioni) voxel
+  2 mm e levigatura su 120 vicini invece di 5 mm e 48 (run 1814): utilitaria forma 0.34/1.17 -> 0.22/0.76
+  cm, idrante 0.34/1.03 -> 0.26/0.77 cm, copertura uguale (81%, 76%).
+- Tutte le foto in ispezione (30 al secondo, scritte da 3 thread): missione 2026-12-15_1049, 5.2 GB.
+
+- Risoluzione del gemello, a parita' di codice (run 1814, utilitaria / idrante, forma mediana/p95): voxel 5 mm
+  e levigatura 48 vicini 0.34/1.17 e 0.34/1.02 cm; 5 mm e 120 vicini 0.22/0.75 e 0.26/0.77; 2 mm e 120 vicini
+  0.22/0.76. Il guadagno viene dalla levigatura piu' ampia (ora di serie 120), non dal voxel piu' fine.
+- Tutte le foto contro un terzo (missione 1049, idrante, fotoconsistenza su 1 foto d'ispezione su 5 mai usate):
+  15.8 contro 15.4/255, PSNR 18.1 contro 18.2 dB: in simulazione nessuna differenza (foto senza mosso, pose
+  gia' a 0.3 gradi). Pose raffinate sul gemello (Zhou-Koltun): idrante 14.9 contro 13.4/255, SUV 5.8 contro
+  5.7/255: nessun guadagno.
+- Gemello: togli_suolo a volte cancellava i 40 cm piu' bassi di un'auto (RANSAC casuale al secondo piano):
+  seme fisso, piani successivi orizzontali entro 25 cm dal suolo.
+- Rilevatore in volo: si fermava a meta' missione ("list.remove(x): x not in list" fondendo tre tracce dello
+  stesso oggetto; missione 2026-12-15 ~11:30, idrante e SUV mai confermati); numeri doppi dopo le fusioni
+  ("5 car" e "5 fire hydrant"). Corretti entrambi, provati senza simulazione (il crash si riproduce col codice
+  vecchio); prova_oggetti.py con YOLO su 3403 foto della 1814: 2471 rilevazioni, 4 oggetti veri confermati
+  (centri a 3-19 cm), il cespuglio no. Un errore su una foto ora non ferma piu' il nodo.
+
+APERTO
+- Webcam e infrarossi veri: formati e dispositivi da leggere con v4l2-ctl, prova a terra
+  cattura_webcam.py --prova 60. In simulazione l'infrarosso non aggiunge informazione (Gazebo non lo simula).

@@ -58,6 +58,23 @@ int FastExplorationFSM::callExplorationPlanner() {
     ROS_INFO("[riserva] percorso verso la meta sulla nuvola (%zu punti)", path_next_goal.size());
     res = ParallelBubbleAstar::REACH_END;
   }
+  // GIRO D'ISPEZIONE (14 dicembre 2026, ispezione.h): sul cerchio il percorso passa per le prossime
+  // tappe (giro continuo) e la prua guarda il centro dell'oggetto; per arrivarci, A* come ogni meta.
+  planner_manager_->guarda_attivo_ = false;
+  {
+    auto &isp = expl_manager_->ispezione_;
+    std::vector<Eigen::Vector3f> tappe;
+    if (isp.attiva() && expl_manager_->ed_->tipo_meta_ == 2 &&
+        isp.sullOrbita(fd_->odom_pos_.cast<double>(), tappe)) {
+      path_next_goal.assign(1, fd_->odom_pos_);
+      path_next_goal.insert(path_next_goal.end(), tappe.begin(), tappe.end());
+      res = ParallelBubbleAstar::REACH_END;
+      planner_manager_->guarda_attivo_ = true;
+      planner_manager_->guarda_punto_ = isp.oggetto().centro;
+      planner_manager_->vel_ispezione_ = isp.vel;
+      planner_manager_->rialzo_ispezione_ = isp.rialzo;
+    }
+  }
   if (res == ParallelBubbleAstar::NO_PATH) {
     ROS_ERROR("ExplorationPlanner: No path to goal");
     return FAIL;
@@ -109,7 +126,19 @@ int FastExplorationFSM::callExplorationPlanner() {
     const auto &giro = expl_manager_->ed_->global_tour_;
     const auto &meta = expl_manager_->ed_->next_goal_node_;
     planner_manager_->vel_finale_.setZero();
-    if (expl_manager_->ep_->vel_passaggio_foto_ > 0.0 && meta && meta->tipo_ == 1 && giro.size() >= 3) {
+    // con cieco/cono (12 dicembre 2026) anche l'arrivo deve stare entro il cono dalla prua della
+    // foto: di traverso il drone gira all'arrivo da fermo (YawTrajOpt) e passando la perderebbe
+    const auto &pf = expl_manager_->ed_->path_next_goal_;
+    const double cono = planner_manager_->gcopter_config_->cieco_cono;
+    bool arrivo_in_cono = true;
+    if (cono > 0.0 && meta && pf.size() >= 2) {
+      Eigen::Vector3f arr = pf.back() - pf[pf.size() - 2];
+      arr.z() = 0.0f;
+      const Eigen::Vector3f prua(std::cos(meta->yaw_), std::sin(meta->yaw_), 0.0f);
+      arrivo_in_cono = arr.norm() < 0.05f || arr.normalized().dot(prua) > std::cos(cono * M_PI / 180.0);
+    }
+    if (expl_manager_->ep_->vel_passaggio_foto_ > 0.0 && meta && meta->tipo_ == 1 && giro.size() >= 3 &&
+        arrivo_in_cono) {
       Eigen::Vector3f dopo = giro[2] - meta->center_;
       dopo.z() = 0.0f;
       if (dopo.norm() > 1.0f) {
@@ -118,6 +147,19 @@ int FastExplorationFSM::callExplorationPlanner() {
         if (dopo.dot(prua) > std::cos(60.0f * float(M_PI) / 180.0f))
           planner_manager_->vel_finale_ = (expl_manager_->ep_->vel_passaggio_foto_ * dopo).cast<double>();
       }
+    }
+    // VOLO CONTINUO sulle mete di frontiera (12 dicembre 2026): nessuna imbardata da raggiungere, si
+    // arriva a volo_continuo/frontiera m/s verso la meta dopo, se la svolta e' entro 60 gradi
+    const auto &perc = expl_manager_->ed_->path_next_goal_;
+    if (expl_manager_->ep_->vel_passaggio_frontiera_ > 0.0 && meta && meta->tipo_ == 0 && giro.size() >= 3 &&
+        perc.size() >= 2) {
+      Eigen::Vector3f dopo = giro[2] - meta->center_, arrivo = perc.back() - perc[perc.size() - 2];
+      dopo.z() = 0.0f;
+      arrivo.z() = 0.0f;
+      if (dopo.norm() > 1.0f && arrivo.norm() > 0.05f &&
+          dopo.normalized().dot(arrivo.normalized()) > std::cos(60.0f * float(M_PI) / 180.0f))
+        planner_manager_->vel_finale_ =
+            (expl_manager_->ep_->vel_passaggio_frontiera_ * dopo.normalized()).cast<double>();
     }
   }
   if (planner_manager_->planExploreTraj(expl_manager_->ed_->path_next_goal_, fd_->static_state_)) {

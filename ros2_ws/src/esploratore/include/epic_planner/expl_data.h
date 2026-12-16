@@ -81,6 +81,7 @@ struct ExplorationParam {
   double esclusione_durata_ = 60.0, esclusione_dopo_ = 2.0, esclusione_irraggiungibili_ = 30.0;
   // velocita' di passaggio sui punti di vista della webcam (foto/vel_passaggio, 0 = ci si ferma)
   double vel_passaggio_foto_ = 0.5;
+  double vel_passaggio_frontiera_ = 0.0;   // volo_continuo/frontiera (m/s, 0 = si arriva fermi)
 };
 
 } // namespace fast_planner

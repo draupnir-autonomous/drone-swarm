@@ -1,0 +1,19 @@
+{
+ "nome": "parco",
+ "origine": "/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/parco.sdf",
+ "droni": 1,
+ "tarato": true,
+ "zona": [
+  -15.5,
+  -15.5,
+  15.5,
+  15.5
+ ],
+ "quota_zona": 5.2,
+ "partenze": [
+  "-13.000,-5.500,0.227,0,0,0.0000"
+ ],
+ "avvisi": [],
+ "sdf": "/tmp/c2x_run_multi_s1/mondo/parco.sdf",
+ "config": "/tmp/c2x_run_multi_s1/mondo/config.yaml"
+}

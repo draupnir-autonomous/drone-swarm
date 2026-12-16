@@ -1,0 +1,36 @@
+{
+ "run": "2026-12-15_1345_parco_lio_v1.5_s1",
+ "texture": {
+  "uscita": 0,
+  "secondi": 670,
+  "ultima_riga": "[texture] /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1345_parco_lio_v1.5_s1/postproduzione/superficie_texture/superficie.obj (4 texture 8192x8192) in 670 s"
+ },
+ "texture_area": {
+  "m2": 3078.4,
+  "con_texture": 0.9066,
+  "zona_m2": 1645.5,
+  "zona_con_texture": 0.9916
+ },
+ "copertura": {
+  "campioni": 400000,
+  "visibile_dal_volo": 0.786,
+  "entro_cm": 10.0,
+  "posizioni_di_volo": 345,
+  "tutto": {
+   "ricostruita": 0.829,
+   "fotografata": 0.82
+  },
+  "suolo": {
+   "ricostruita": 0.979,
+   "fotografata": 0.979
+  },
+  "oggetti_e_strutture": {
+   "ricostruita": 0.741,
+   "fotografata": 0.727
+  }
+ },
+ "missione": {
+  "riga": "2026-12-15_1345   644.5   68%       0    681     8%  53.2    569 m  0.90    44.6%    0    0.04"
+ },
+ "secondi_post": 748
+}

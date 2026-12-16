@@ -24,6 +24,9 @@ mappa e' quella di FAST-LIO stesso (vedi il ramo reale piu' sotto).
 parte:=stima|missione divide lo stack in due lanci: prima stima e ponte verso PX4, poi,
 dopo i controlli a terra e il consenso dell'operatore, il resto (il ponte dei comandi arma
 e decolla appena parte).
+parte:=rigioco (15 dicembre 2026, scripts/dal_volo.sh): sul PC, dopo il volo, la catena della
+stima rigiocata dalla registrazione del volo (BAG_COMPLETO=1): adattatore, FAST-LIO, odometria e
+nuvole nel mondo, con gli stessi parametri del volo; niente Gazebo, PX4 ne' pianificatore.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, Shutdown, TimerAction
@@ -99,7 +102,10 @@ AMBIENTE_OMP = {'OMP_WAIT_POLICY': 'PASSIVE'}
 SOLO_STIMA = {'parameter_bridge', 'lidar_lio_adapter', 'fastlio_mapping', 'lio_to_px4_bridge'}
 # parte:=stima tiene questi nodi, parte:=missione tutti gli altri, parte:=tutto (di serie)
 # l'intero stack in un lancio solo.
-PARTI = ('tutto', 'stima', 'missione')
+# parte:=rigioco (scripts/dal_volo.sh) tiene solo la catena che dai dati grezzi del volo fa posa e
+# nuvole nel mondo; l'orologio lo da' ros2 bag play --clock (use_sim_time resta quello del volo).
+RIGIOCO = {'lidar_lio_adapter', 'fastlio_mapping', 'odometry_bridge', 'cloud_transform_bridge'}
+PARTI = ('tutto', 'stima', 'missione', 'rigioco')
 
 # Campo verticale del Mid-360, nella terna del sensore: da -7 a +52 gradi, vero e simulato
 # (il modello x500_mid360 era +-50 fino al 30 novembre 2026). Lo usano il recinto virtuale e la
@@ -191,6 +197,8 @@ def _zona(percorso):
 def _filtra_parte(nodi, parte):
     if parte == 'tutto':
         return nodi
+    if parte == 'rigioco':      # le azioni che non sono nodi (SetParameter) restano
+        return [n for n in nodi if getattr(n, 'node_executable', None) in RIGIOCO | {None}]
     tieni = parte == 'stima'
     return [n for n in nodi if (getattr(n, 'node_executable', '') in SOLO_STIMA) == tieni]
 
@@ -234,7 +242,9 @@ def _nodi_epic(ns, drone_id, max_vel, quota_minima, max_flight_z, lidar_rot, zon
         print(f'[esplorazione.launch] ATTENZIONE: EPIC usa solo il beccheggio del lidar, '
               f'rollio {lidar_rot[0]} e imbardata {lidar_rot[2]} ignorati')
     lo, hi, tempo_max = zona
-    cartella_lkh = os.path.join('/tmp', f'esploratore_lkh_{drone_id}')
+    # posto (missioni in parallelo, C2X_TMP da run_multi_exploration.sh): file di lavoro suoi
+    cartella_tmp = os.environ.get('C2X_TMP') or '/tmp'
+    cartella_lkh = os.path.join(cartella_tmp, f'esploratore_lkh_{drone_id}')
     os.makedirs(cartella_lkh, exist_ok=True)
     config = os.path.join(get_package_share_directory('esploratore'), 'config', 'esploratore.yaml')
     return [
@@ -254,7 +264,8 @@ def _nodi_epic(ns, drone_id, max_vel, quota_minima, max_flight_z, lidar_rot, zon
                 'giro.filo': os.environ.get('GIRO_FILO', '1') != '0',
                 'nuvola.ogni': int(os.environ.get('NUVOLA_OGNI', 1)),
                 'missione.drone_id': drone_id,
-                'missione.percorso_mappa': f'/tmp/c2x_explored_map_drone{drone_id}.pcd',
+                'missione.percorso_mappa': os.path.join(cartella_tmp, f'c2x_explored_map_drone{drone_id}.pcd'),
+                'missione.cartella_diagnosi': cartella_tmp,
                 'esplorazione.tempo_max': tempo_max,
                 'exploration.tsp_dir': cartella_lkh,
                 'box_num': 1,
@@ -264,7 +275,10 @@ def _nodi_epic(ns, drone_id, max_vel, quota_minima, max_flight_z, lidar_rot, zon
                 'MaxVelMag': max_vel,
                 # Profilo veloce (run_multi_exploration.sh, VEL_MAX > 1): l'inclinazione massima
                 # delle traiettorie segue quella di PX4 (di serie 0.35 rad = 20 gradi, esploratore.yaml).
-                **({'MaxTiltAngle': math.radians(float(os.environ['PX4_TILT_MAX']))}
+                # 14 dicembre 2026: al massimo 0.2 rad (11.5 gradi), il valore migliore misurato per FAST-LIO a
+                # 2 m/s (10 dicembre: 6.8 cm d'errore; 0.3 nessun guadagno e assetto peggiore); PX4 tiene il
+                # suo tetto (PX4_TILT_MAX) per le correzioni.
+                **({'MaxTiltAngle': min(0.2, math.radians(float(os.environ['PX4_TILT_MAX'])))}
                    if os.environ.get('PX4_TILT_MAX') else {}),
                 # Imbardata massima (rad/s): di serie quella di esploratore.yaml; IMBARDATA_MAX la
                 # cambia per le prove (la usano anche i costi dello strato telecamera).
@@ -282,6 +296,10 @@ def _nodi_epic(ns, drone_id, max_vel, quota_minima, max_flight_z, lidar_rot, zon
                 # EPIC_PARAMETRI="politica.attiva=true"
                 'politica.file': os.path.join(get_package_share_directory('esploratore'), 'modelli',
                                               'politica_mete.bin'),
+                # OGGETTI (14 dicembre 2026, run_multi_exploration.sh): classi della missione da
+                # ispezionare; rileva_oggetti.py le riconosce e il pianificatore ci gira intorno
+                # (esploratore, include/epic_planner/ispezione.h)
+                **({'ispezione.attiva': True} if os.environ.get('OGGETTI') else {}),
                 # Altri parametri di EPIC per le prove, senza toccare esploratore.yaml:
                 # EPIC_PARAMETRI="FrontierManager.update_length=25.0,foto.max_viste=8" (col punto per
                 # i parametri decimali: 25 sarebbe un intero e ROS non lo darebbe a un double)
@@ -344,6 +362,10 @@ def launch_setup(context, *args, **kwargs):
     ponte_min = float(suolo_env) - 0.1 if suolo_env else quota_minima
     ponte_min_duro = float(suolo_env) - 0.4 if suolo_env else quota_minima - 0.2
     ponte_max = float(suolo_env) + 0.7 if suolo_env else max_flight_z
+    # Con OGGETTI il giro d'ispezione sale fino a ispezione/rialzo (1.2 m) sopra la quota di volo per
+    # vedere la cima degli oggetti (il tetto di un'auto): il tetto del ponte dal suolo sale con lui.
+    if os.environ.get('OGGETTI'):
+        ponte_max = float(suolo_env) + 1.3 if suolo_env else max_flight_z + 1.3
     initial_spin_rate = float(LaunchConfiguration('initial_spin_rate').perform(context))
     pianificatore = LaunchConfiguration('pianificatore').perform(context)
     if pianificatore not in ('nessuno', 'volo_prova', 'epic'):
@@ -867,7 +889,8 @@ def generate_launch_description():
             'parte', default_value='tutto',
             description="'tutto' = l'intero stack; 'stima' = sensori, stimatore e ponte della stima "
                         "verso PX4; 'missione' = tutto il resto (ponte dei comandi, che arma e "
-                        "decolla appena parte, e pianificatore), con la stima gia' avviata."),
+                        "decolla appena parte, e pianificatore), con la stima gia' avviata; 'rigioco' = "
+                        "sul PC, la stima rigiocata dalla registrazione del volo (scripts/dal_volo.sh)."),
         DeclareLaunchArgument(
             'fast_lio_config', default_value='',
             description='Solo reale: configurazione di FAST-LIO per il Mid-360 (vuoto = '

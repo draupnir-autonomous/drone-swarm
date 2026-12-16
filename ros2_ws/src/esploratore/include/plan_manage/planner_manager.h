@@ -51,12 +51,16 @@ struct GcopterConfig {
   double yaw_time_fwd;
   // Porting ROS2: volo "cieco" col lidar inclinato (planExploreTraj).
   double cieco_angolo_max = 75.0, cieco_vel_min = 0.3, cieco_orizzonte = 3.0, cieco_vel_ridotta = 0.3;
+  // 12 dicembre 2026: in moto l'imbardata entro cieco/cono gradi dalla velocita' (0 = come EPIC)
+  double cieco_cono = 0.0, cieco_cono_viaggio = 0.0;
   // Porting ROS2: spostamenti brevi (calculateTimelb, YawTrajOpt, planExploreTraj).
   double breve_lunghezza = 1.0, breve_distanza = 0.6, breve_tratto = 0.5;
   // Porting ROS2: stiramento nel tempo massimo per rientrare nel tetto di velocita' (planExploreTraj).
   double stiramento_max = 1.3;
   // Porting ROS2: foto in volo, gradi di cui la prua puo' lasciare la direzione del moto (0 = spenta).
   double foto_in_volo = 0.0;
+  int foto_in_volo_margine = 0;   // isteresi della deviazione (campioni in piu' per cambiarla)
+  double vel_tratto = 0.0;   // volo_continuo/tratto: i tratti accorciati finiscono in moto (m/s)
 
   void init(const ros::NodeHandle &nh_priv) {
     nh_priv.getParam("DilateRadiusSoft", dilateRadiusSoft);
@@ -86,11 +90,15 @@ struct GcopterConfig {
     nh_priv.getParam("cieco/vel_min", cieco_vel_min);
     nh_priv.getParam("cieco/orizzonte", cieco_orizzonte);
     nh_priv.getParam("cieco/vel_ridotta", cieco_vel_ridotta);
+    nh_priv.getParam("cieco/cono", cieco_cono);
+    nh_priv.getParam("cieco/cono_viaggio", cieco_cono_viaggio);
     nh_priv.getParam("breve/lunghezza", breve_lunghezza);
     nh_priv.getParam("breve/distanza", breve_distanza);
     nh_priv.getParam("breve/tratto", breve_tratto);
     nh_priv.getParam("velocita/stiramento_max", stiramento_max);
     nh_priv.getParam("foto_in_volo/deviazione", foto_in_volo);
+    nh_priv.getParam("foto_in_volo/margine", foto_in_volo_margine);
+    nh_priv.getParam("volo_continuo/tratto", vel_tratto);
   }
 };
 
@@ -112,6 +120,16 @@ public:
   Eigen::Vector3d vel_finale_ = Eigen::Vector3d::Zero();
   // verso dell'ultima rotazione d'imbardata (+1, -1, 0 = nessuna): vedi YawTrajOpt
   int segno_giro_ = 0;
+  // giro d'ispezione (ispezione.h): prua verso guarda_punto_ lungo tutta la traiettoria, quote
+  // delle tappe tenute, velocita' al massimo vel_ispezione_, niente rallentamento "cieco" (il
+  // giro va di lato per costruzione, attorno a un oggetto gia' visto dal lidar)
+  bool guarda_attivo_ = false;
+  Eigen::Vector3d guarda_punto_ = Eigen::Vector3d::Zero();
+  double vel_ispezione_ = 0.8;
+  double rialzo_ispezione_ = 1.2;   // ispezione/rialzo: col volo a quota fissa il tetto sul giro sale tanto
+  // foto in volo: deviazione della prua (passi di deviazione/3) al primo campione dell'ultimo
+  // piano, punto di partenza dell'isteresi del piano dopo (YawTrajOpt)
+  int dev_foto_k_ = 0;
   // Porting ROS2 (foto in volo): campioni da fotografare inquadrati da (posizione, prua); la imposta
   // FastExplorationManager quando foto_in_volo/deviazione > 0.
   std::function<int(const Eigen::Vector3f &, float)> punteggio_foto_;

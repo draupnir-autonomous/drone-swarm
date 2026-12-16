@@ -11,6 +11,13 @@ Due flussi, entrambi gia' allineati al mondo:
   - i fotogrammi della telecamera di bordo, salvati come fotogrammi chiave
     (ogni kf_dist metri o kf_ang gradi di movimento) insieme alla posa della
     telecamera all'istante dello scatto, per colorare la superficie.
+    WEBCAM A 30 FPS (14 dicembre 2026): di ogni fotogramma chiave si guardano tutti i fotogrammi dei
+    --kf_finestra s successivi e si salva il piu' nitido (varianza del laplaciano: col drone vero il
+    mosso cambia da un fotogramma all'altro; in simulazione sono tutti nitidi). Durante l'ispezione di
+    un oggetto (<ns>/ispezioni, "id inizio" ... "id fine") si salvano TUTTI i fotogrammi (30 al
+    secondo; l'utente: "utilizzerei tutte le foto, non ne scarterei nessuna"; --kf_dist_isp e --kf_ang_isp
+    per diradarli), marcati con l'oggetto in pose.json: sono le foto del suo gemello digitale
+    (gemello_digitale.py, dopo l'atterraggio). La compressione JPEG la fanno tre thread a parte.
 
 E' il ruolo che nel progetto Glob3R avrebbero le immagini; Glob3R non ha
 ancora pubblicato il codice (ottobre 2026), quindi la geometria viene dal lidar
@@ -51,6 +58,8 @@ import signal
 import subprocess
 import sys
 import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import rclpy
@@ -59,7 +68,8 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import Image, PointCloud2
+from sensor_msgs.msg import CompressedImage, Image, PointCloud2
+from std_msgs.msg import String
 
 def montaggio_dal_modello():
     """Telecamera e lidar del modello simulato x500_mid360 (pose dei link rispetto a base_link e
@@ -85,6 +95,20 @@ def montaggio_dal_modello():
                  f'non trovati in {sdf}')
     cam = pose['camera_link']
     return np.array(cam[:3]), cam[4], hfov, np.array(pose['lidar_sensor_link'][:3])
+
+
+def telecamera_ir_dal_modello():
+    """Telecamera a infrarossi del modello (camera_ir_link, 14 dicembre 2026): posizione, beccheggio [rad],
+    campo orizzontale [rad]; None se il modello non ce l'ha."""
+    import xml.etree.ElementTree as ET
+    from ament_index_python.packages import get_package_share_directory
+    sdf = os.path.join(get_package_share_directory('c2x_description'), 'models', 'x500_mid360', 'model.sdf')
+    for link in ET.parse(sdf).getroot().iter('link'):
+        if link.get('name') != 'camera_ir_link' or link.find('.//horizontal_fov') is None:
+            continue
+        v = [float(x) for x in link.find('pose').text.split()] + [0.0] * 6
+        return np.array(v[:3]), v[4], float(link.find('.//horizontal_fov').text)
+    return None
 
 
 def quat_to_rot(qw, qx, qy, qz):
@@ -142,10 +166,17 @@ class Flusso:
     def __init__(self, drone):
         self.drone = drone
         self.storico = []          # (tempo nodo [s], posizione, quaternione wxyz)
-        self.attesa = None         # (messaggio, ora dello scatto): foto in attesa della sua posa
+        # foto in attesa della loro posa, (messaggio, ora dello scatto): a 30 fps con le pose a 10 Hz ce
+        # n'e' piu' d'una alla volta (con un posto solo la precedente passava con la posa vecchia)
+        self.attesa = deque()
         self.ultimo_kf = None
+        self.gruppo = None         # fotogramma chiave in scelta: il piu' nitido della finestra
+        self.ispezione = None      # id dell'oggetto in ispezione (foto fitte per il gemello)
+        self.ir = deque(maxlen=20)  # ultimi fotogrammi a infrarossi (--ir): (marca temporale, messaggio)
+        self.foto_ir = 0
         self.scansioni = 0
         self.fotogrammi = 0
+        self.foto_ispezione = 0
 
 
 class Registratore(Node):
@@ -166,12 +197,27 @@ class Registratore(Node):
         self.cam_pitch = cam_pitch if a.cam_giu is None else math.radians(a.cam_giu)
         self.cam_hfov = cam_hfov if a.cam_hfov is None else math.radians(a.cam_hfov)
         self.lidar_off = lidar_off if a.lidar_offset is None else a.lidar_offset
+        # Telecamera a infrarossi (--ir): dal modello in simulazione, dalle misure col drone vero (di
+        # serie 2.5 cm a destra della webcam a colori, stessa inclinazione, 72 gradi: da misurare)
+        self.ir_montaggio = None
+        if a.ir:
+            dal_modello = None if a.reale else telecamera_ir_dal_modello()
+            if dal_modello is None:
+                dal_modello = (self.cam_t + np.array([0.0, -0.025, 0.0]), self.cam_pitch, math.radians(72.0))
+            t_ir, giu_ir, hfov_ir = dal_modello
+            self.ir_montaggio = (t_ir if a.cam_ir_pos is None else a.cam_ir_pos,
+                                 giu_ir if a.cam_ir_giu is None else math.radians(a.cam_ir_giu),
+                                 hfov_ir if a.cam_ir_hfov is None else math.radians(a.cam_ir_hfov))
         self.clock = None          # ultimo tempo simulato [s] (solo senza tempo_sim)
         self.buffer = []           # (chiavi, punti, direzioni) delle scansioni non ancora fuse
         # Voxel gia' fusi, in pezzi di dimensione crescente (vedi fondi()).
         self.pezzi = []
         self.chiavi = np.zeros(0, np.int64)
         self.fotogrammi = []
+        # compressione e scrittura delle foto fuori dal filo dei messaggi (a 30 fps in ispezione ~25 ms
+        # l'una a 2560x1440: da sola prenderebbe quasi tutto il processore del registratore)
+        self.scrittori = ThreadPoolExecutor(max_workers=3)
+        self.scritture = []
         self.scansioni = 0
         # --scansioni: ogni scansione (punti nel mondo, ridotti a --scansioni_voxel) col suo tempo e
         # la posizione del sensore, per raffina_mappa.py (correzione della deriva dopo il volo)
@@ -191,6 +237,16 @@ class Registratore(Node):
             # Telecamera solo con --foto: senza nessuno in ascolto Gazebo non la rende
             # nemmeno (always_on=0), e sul Jetson sono GPU e CPU risparmiate.
             if a.foto:
+                self.create_subscription(String, f'{ns}/ispezioni',
+                                         lambda m, fl=fl: self.on_ispezione(m, fl), 10)
+                if a.compresso:
+                    # webcam vera in MJPEG (cattura_webcam.py): i JPEG come arrivano, salvati senza
+                    # ricomprimerli
+                    q_cam = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT,
+                                       history=HistoryPolicy.KEEP_LAST)
+                    self.create_subscription(CompressedImage, a.camera_topic or '/camera/image_raw/compressed',
+                                             lambda m, fl=fl: self.on_image(m, fl), q_cam)
+                    continue
                 if a.reale:
                     # Webcam del drone vero: cam2image pubblica best effort, e una
                     # sottoscrizione RELIABLE con un publisher best effort non riceve NULLA.
@@ -200,6 +256,13 @@ class Registratore(Node):
                 else:
                     q_cam, topic = q_aff, a.camera_topic or f'{ns}/camera/image'
                 self.create_subscription(Image, topic, lambda m, fl=fl: self.on_image(m, fl), q_cam)
+            if a.foto and a.ir:
+                q_ir = (QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST)
+                        if a.reale else q_aff)
+                self.create_subscription(Image, a.ir_topic or ('/camera_ir/image_raw' if a.reale
+                                                               else f'{ns}/camera_ir/image'),
+                                         lambda m, fl=fl: fl.ir.append(
+                                             (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m)), q_ir)
         # /clock serve solo a datare i fotogrammi (on_image) quando il nodo e' sull'orologio
         # di parete: senza --foto non ci si iscrive. Gazebo lo pubblica a ogni passo di
         # simulazione (centinaia di Hz), e ogni messaggio era una callback Python sul Jetson
@@ -230,10 +293,26 @@ class Registratore(Node):
                            np.array([q.w, q.x, q.y, q.z])))
         if len(fl.storico) > 400:
             del fl.storico[:100]
-        if fl.attesa is not None and fl.storico[-1][0] >= fl.attesa[1] + self.a.odom_ritardo:
-            m, t_scatto = fl.attesa
-            fl.attesa = None
+        while fl.attesa and fl.storico[-1][0] >= fl.attesa[0][1] + self.a.odom_ritardo:
+            m, t_scatto = fl.attesa.popleft()
             self.fotogramma(m, fl, t_scatto)
+
+    def on_ispezione(self, m, fl):
+        """<ns>/ispezioni del pianificatore: "id inizio tempo", "id fine tempo", "id scaduta ...", ..."""
+        parti = m.data.split()
+        if len(parti) < 2:
+            return
+        try:
+            ident = int(parti[0])
+        except ValueError:
+            return
+        if parti[1] == 'inizio':
+            fl.ispezione = ident
+            print(f'[registra_mappa] drone {fl.drone}: ispezione dell\'oggetto {ident}, foto fitte', flush=True)
+        elif fl.ispezione == ident:
+            fl.ispezione = None
+            print(f'[registra_mappa] drone {fl.drone}: ispezione dell\'oggetto {ident} finita ({parti[1]}), '
+                  f'{fl.foto_ispezione} foto d\'ispezione finora', flush=True)
 
     @staticmethod
     def posa(st, t):
@@ -279,8 +358,11 @@ class Registratore(Node):
         k = np.floor(pts / self.vox).astype(np.int64) + (1 << 20)
         chiavi = (k[:, 0] << 42) | (k[:, 1] << 21) | k[:, 2]
         if self.a.scansioni:
-            ks = np.floor(pts / self.a.scansioni_voxel).astype(np.int64) + (1 << 20)
-            _, primi = np.unique((ks[:, 0] << 42) | (ks[:, 1] << 21) | ks[:, 2], return_index=True)
+            if self.a.scansioni_voxel > 0:
+                ks = np.floor(pts / self.a.scansioni_voxel).astype(np.int64) + (1 << 20)
+                _, primi = np.unique((ks[:, 0] << 42) | (ks[:, 1] << 21) | ks[:, 2], return_index=True)
+            else:            # --scansioni_voxel 0 (15 dicembre 2026): tutti i punti della scansione, nessuno scartato
+                primi = np.arange(len(pts))
             stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
             ora_sim = self.ora_sim() if hasattr(self, 'ora_sim') else None
             eta = min(max(ora_sim - stamp, 0.0), 2.0) if ora_sim is not None else 0.0
@@ -356,15 +438,51 @@ class Registratore(Node):
         # PROVATO con odom_ritardo 0.1 (run 2026-12-11_0958): posa 81 ms DOPO lo scatto, quindi
         # il ritardo vero e' ~20 ms (100 - 81).
         if fl.storico[-1][0] < t_scatto + self.a.odom_ritardo:
-            if fl.attesa is not None:        # la precedente non ha avuto la sua posa: la migliore che c'e'
-                m0, t0 = fl.attesa
+            if len(fl.attesa) >= 12:         # pose ferme da 0.4 s: la piu' vecchia con la migliore che c'e'
+                m0, t0 = fl.attesa.popleft()
                 self.fotogramma(m0, fl, t0)
-            fl.attesa = (m, t_scatto)
+            fl.attesa.append((m, t_scatto))
             return
         self.fotogramma(m, fl, t_scatto)
 
+    def immagine(self, m, ridotta=1):
+        """Foto RGB (h, w, 3) del messaggio, raddrizzata con --ruota; None se il formato non e' gestito.
+        ridotta=4: un quarto per lato (nitidezza); i JPEG si decodificano gia' ridotti."""
+        if self.a.compresso:
+            import io
+            from PIL import Image as PILImage
+            im = PILImage.open(io.BytesIO(bytes(m.data)))
+            if ridotta > 1:
+                im.draft('RGB', (im.size[0] // ridotta, im.size[1] // ridotta))
+            img = np.asarray(im.convert('RGB'))
+        else:
+            if m.encoding not in ('rgb8', 'bgr8') or m.width == 0:
+                return None
+            img = np.frombuffer(m.data, dtype=np.uint8).reshape(m.height, m.step)[:, :m.width * 3]
+            img = img.reshape(m.height, m.width, 3)
+            if ridotta > 1:
+                img = img[::ridotta, ::ridotta]
+            if m.encoding == 'bgr8':
+                img = img[:, :, ::-1]
+        # --ruota (10 dicembre 2026): la webcam vera montata in verticale manda l'immagine coricata;
+        # raddrizzata qui, il resto (pose, intrinseci, ricostruzione) e' come per una webcam dritta.
+        if self.a.ruota:
+            img = np.ascontiguousarray(np.rot90(img, k=1 if self.a.ruota > 0 else -1))
+        return img
+
+    def nitidezza(self, m):
+        """Varianza del laplaciano della luminanza a un quarto di risoluzione (pochi ms a 2560x1440):
+        col mosso cala di molto."""
+        img = self.immagine(m, ridotta=4)
+        if img is None:
+            return -1.0
+        g = img.astype(np.float32).mean(2)
+        lap = 4.0 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+        return float(lap.var())
+
     def fotogramma(self, m, fl, t_scatto):
-        """Salva la foto (se e' un fotogramma chiave) con la posa del drone al suo scatto."""
+        """Foto con la sua posa allo scatto: apre un fotogramma chiave (mosso abbastanza dal precedente)
+        o concorre per quello aperto (vince il piu' nitido della finestra)."""
         pc = self.posa(fl.storico, t_scatto + self.a.odom_ritardo)
         if pc is None:
             return
@@ -372,44 +490,103 @@ class Registratore(Node):
         r_corpo = quat_to_rot(*q)
         t_cam, r_cam = posa_telecamera(p, r_corpo, self.cam_t, self.cam_pitch, self.lidar_off,
                                        self.a.reale)
+        isp = fl.ispezione is not None
+        finestra = self.a.kf_finestra_isp if isp else self.a.kf_finestra
+        g = fl.gruppo
+        if g is not None:
+            if t_scatto - g['t0'] <= finestra:
+                n = self.nitidezza(m)
+                if n > g['nitidezza']:
+                    g.update(m=m, t_scatto=t_scatto, p=p, q=q, t_cam=t_cam, r_cam=r_cam, nitidezza=n)
+                return
+            self.salva_gruppo(fl)
         if fl.ultimo_kf is not None:
             t0, r0 = fl.ultimo_kf
             ang = math.degrees(math.acos(min(1.0, max(-1.0, (np.trace(r0.T @ r_cam) - 1) / 2))))
-            if np.linalg.norm(t_cam - t0) < self.a.kf_dist and ang < self.a.kf_ang:
+            dmin, amin = (self.a.kf_dist_isp, self.a.kf_ang_isp) if isp else (self.a.kf_dist, self.a.kf_ang)
+            if np.linalg.norm(t_cam - t0) < dmin and ang < amin:
                 return
-        if m.encoding not in ('rgb8', 'bgr8') or m.width == 0:
+        fl.gruppo = dict(m=m, t0=t_scatto, t_scatto=t_scatto, p=p, q=q, t_cam=t_cam, r_cam=r_cam,
+                         nitidezza=self.nitidezza(m), ispezione=fl.ispezione)
+        if finestra <= 0:
+            self.salva_gruppo(fl)
+
+    def salva_gruppo(self, fl):
+        """Salva il fotogramma scelto del gruppo aperto (il piu' nitido) con la sua posa."""
+        g, fl.gruppo = fl.gruppo, None
+        if g is None:
             return
-        img = np.frombuffer(m.data, dtype=np.uint8).reshape(m.height, m.step)[:, :m.width * 3]
-        img = img.reshape(m.height, m.width, 3)
-        if m.encoding == 'bgr8':
-            img = img[:, :, ::-1]
-        # --ruota (10 dicembre 2026): la webcam vera montata in verticale manda l'immagine coricata;
-        # raddrizzata qui, il resto (pose, intrinseci, ricostruzione) e' come per una webcam dritta.
-        # In simulazione no: Gazebo disegna gia' l'immagine verticale (modello x500_mid360).
-        if self.a.ruota:
-            img = np.ascontiguousarray(np.rot90(img, k=1 if self.a.ruota > 0 else -1))
-        alt_img, larg_img = img.shape[:2]
-        from PIL import Image as PILImage
+        m = g['m']
         # Un drone solo: nomi di prima (00012.jpg). Sciame: prefisso del drone.
         nome = (f'{fl.fotogrammi:05d}.jpg' if len(self.flussi) == 1
                 else f'd{fl.drone}_{fl.fotogrammi:05d}.jpg')
-        PILImage.fromarray(np.ascontiguousarray(img)).save(
-            os.path.join(self.a.out, 'fotogrammi', nome), quality=92)
+        percorso = os.path.join(self.a.out, 'fotogrammi', nome)
+        from PIL import Image as PILImage
+        if self.a.compresso and not self.a.ruota:
+            import io
+            dati = bytes(m.data)                 # il JPEG della webcam com'e': niente ricompressione
+            larg_img, alt_img = PILImage.open(io.BytesIO(dati)).size
+            with open(percorso, 'wb') as f:
+                f.write(dati)
+        else:
+            img = self.immagine(m)
+            if img is None:
+                return
+            alt_img, larg_img = img.shape[:2]
+            self.scritture.append(self.scrittori.submit(
+                lambda img=np.ascontiguousarray(img), percorso=percorso:
+                PILImage.fromarray(img).save(percorso, quality=92)))
+            if len(self.scritture) > 200:
+                self.scritture = [f for f in self.scritture if not f.done()]
         fx = (larg_img / 2.0) / math.tan(self.cam_hfov / 2.0)
+        voce = {'file': nome, 'drone': fl.drone, 't': g['t_cam'].tolist(),
+                'R': g['r_cam'].tolist(), 'w': larg_img, 'h': alt_img,
+                'fx': fx, 'fy': fx, 'cx': larg_img / 2.0, 'cy': alt_img / 2.0,
+                # posa del drone allo scatto (odom_world, quaternione wxyz):
+                # con questa ricostruisci_mappa.py ricalcola la posa della
+                # telecamera se le misure si correggono dopo il volo
+                'p_corpo': g['p'].tolist(), 'q_corpo': g['q'].tolist(),
+                # stesso orologio delle scansioni (raffina_mappa.py)
+                'tempo': g['t_scatto'], 'nitidezza': round(g['nitidezza'], 1)}
+        if g['ispezione'] is not None:
+            voce['ispezione'] = g['ispezione']
+            fl.foto_ispezione += 1
+        if self.ir_montaggio is not None and fl.ir:
+            ir = self.salva_ir(fl, m, g, nome)
+            if ir is not None:
+                voce['ir'] = ir
         with self.lock:
-            self.fotogrammi.append({'file': nome, 'drone': fl.drone, 't': t_cam.tolist(),
-                                    'R': r_cam.tolist(), 'w': larg_img, 'h': alt_img,
-                                    'fx': fx, 'fy': fx, 'cx': larg_img / 2.0, 'cy': alt_img / 2.0,
-                                    # posa del drone allo scatto (odom_world, quaternione wxyz):
-                                    # con questa ricostruisci_mappa.py ricalcola la posa della
-                                    # telecamera se le misure si correggono dopo il volo
-                                    'p_corpo': p.tolist(), 'q_corpo': q.tolist(),
-                                    # stesso orologio delle scansioni (raffina_mappa.py)
-                                    'tempo': t_scatto})
+            self.fotogrammi.append(voce)
         fl.fotogrammi += 1
-        fl.ultimo_kf = (t_cam, r_cam)
+        fl.ultimo_kf = (g['t_cam'], g['r_cam'])
+
+    def salva_ir(self, fl, m, g, nome):
+        """Il fotogramma a infrarossi piu' vicino nel tempo a quello a colori (entro 40 ms), salvato in PNG
+        accanto a lui con la posa della telecamera a infrarossi al suo scatto."""
+        t_rgb = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        t_ir, mi = min(fl.ir, key=lambda x: abs(x[0] - t_rgb))
+        if abs(t_ir - t_rgb) > 0.04 or mi.encoding not in ('mono8', '8UC1') or mi.width == 0:
+            return None
+        pc = self.posa(fl.storico, g['t_scatto'] + (t_ir - t_rgb) + self.a.odom_ritardo)
+        if pc is None:
+            return None
+        p, q = pc
+        cam_t, cam_pitch, hfov = self.ir_montaggio
+        t_cam, r_cam = posa_telecamera(p, quat_to_rot(*q), cam_t, cam_pitch, self.lidar_off, self.a.reale)
+        img = np.frombuffer(mi.data, dtype=np.uint8).reshape(mi.height, mi.step)[:, :mi.width]
+        from PIL import Image as PILImage
+        file_ir = 'ir_' + os.path.splitext(nome)[0] + '.png'
+        PILImage.fromarray(np.ascontiguousarray(img)).save(os.path.join(self.a.out, 'fotogrammi', file_ir))
+        fx = (mi.width / 2.0) / math.tan(hfov / 2.0)
+        fl.foto_ir += 1
+        return {'file': file_ir, 't': t_cam.tolist(), 'R': r_cam.tolist(), 'w': mi.width, 'h': mi.height,
+                'fx': fx, 'fy': fx, 'cx': mi.width / 2.0, 'cy': mi.height / 2.0,
+                'tempo': g['t_scatto'] + (t_ir - t_rgb)}
 
     def salva(self):
+        for fl in self.flussi.values():          # fotogramma chiave ancora in scelta
+            self.salva_gruppo(fl)
+        self.scrittori.shutdown(wait=True)       # foto ancora da scrivere
         with self.lock:
             self.fondi(tutto=True)
             if not self.pezzi:
@@ -438,6 +615,8 @@ class Registratore(Node):
                 print(f'[registra_mappa] {len(quanti)} scansioni salvate per raffina_mappa.py '
                       f'({quanti.sum()} punti)', flush=True)
         per_drone = ', '.join(f'drone {d}: {fl.scansioni} scansioni, {fl.fotogrammi} foto'
+                              + (f' ({fl.foto_ispezione} d\'ispezione)' if fl.foto_ispezione else '')
+                              + (f', {fl.foto_ir} a infrarossi' if fl.foto_ir else '')
                               for d, fl in self.flussi.items())
         if not self.a.foto:
             print(f'[registra_mappa] salvati {len(self.chiavi)} voxel da {self.scansioni} scansioni '
@@ -457,6 +636,10 @@ class Registratore(Node):
                                       # presente = pose gia' allo scatto (ricostruisci_mappa.py
                                       # corregge solo le run di prima, senza questo campo)
                                       'odom_ritardo': self.a.odom_ritardo,
+                                      **({'infrarossi': {'cam_pos': [float(v) for v in self.ir_montaggio[0]],
+                                                         'cam_giu_gradi': math.degrees(self.ir_montaggio[1]),
+                                                         'cam_hfov_gradi': math.degrees(self.ir_montaggio[2])}}
+                                         if self.ir_montaggio is not None else {}),
                                       'lidar_offset': [float(v) for v in self.lidar_off]},
                        'fotogrammi': self.fotogrammi}, f)
         print(f'[registra_mappa] salvati {len(self.chiavi)} voxel da {self.scansioni} scansioni '
@@ -472,9 +655,31 @@ def main():
     ap.add_argument('--voxel', type=float, default=0.02)
     ap.add_argument('--scansioni', action='store_true',
                     help='salva anche ogni scansione (scansioni.npz) per raffina_mappa.py')
-    ap.add_argument('--scansioni_voxel', type=float, default=0.04)
+    ap.add_argument('--scansioni_voxel', type=float, default=0.04,
+                    help='voxel di ogni scansione salvata (m); 0 = tutti i punti grezzi')
     ap.add_argument('--kf_dist', type=float, default=0.3)
     ap.add_argument('--kf_ang', type=float, default=10.0)
+    ap.add_argument('--kf_finestra', type=float, default=0.12,
+                    help='s dopo un fotogramma chiave in cui si cerca il piu\' nitido (0 = il primo)')
+    ap.add_argument('--kf_dist_isp', type=float, default=0.0,
+                    help='durante l\'ispezione di un oggetto: fotogramma chiave ogni ... m (0 = tutti i '
+                         'fotogrammi, di serie dal 14 dicembre 2026 sera; prima 0.08)')
+    ap.add_argument('--kf_ang_isp', type=float, default=0.0, help='... o gradi (prima 2.5)')
+    ap.add_argument('--kf_finestra_isp', type=float, default=0.0)
+    ap.add_argument('--ir', action='store_true',
+                    help='registra anche la telecamera a infrarossi (14 dicembre 2026): a ogni fotogramma chiave '
+                         'il fotogramma a infrarossi piu\' vicino (ir_NNNNN.png, posa in pose.json)')
+    ap.add_argument('--ir_topic', default='',
+                    help='di serie /drone_N/camera_ir/image (simulazione) o /camera_ir/image_raw (--reale)')
+    ap.add_argument('--cam_ir_pos', default=None, help='x,y,z della telecamera a infrarossi [m]')
+    ap.add_argument('--cam_ir_giu', type=float, default=None, help='sua inclinazione verso il basso [gradi]')
+    ap.add_argument('--cam_ir_hfov', type=float, default=None, help='suo campo orizzontale [gradi]')
+    ap.add_argument('--compresso', action='store_true',
+                    help='foto JPEG (sensor_msgs/CompressedImage, di serie /camera/image_raw/compressed): '
+                         'la webcam vera in MJPEG (cattura_webcam.py), salvate senza ricomprimerle')
+    ap.add_argument('--senza_ponte', action='store_true',
+                    help='simulazione rigiocata dalla registrazione del volo (dal_volo.sh): telecamere e nuvole '
+                         'arrivano da ros2 bag play, nessun ponte verso Gazebo')
     # --foto: fotogrammi chiave della telecamera per colorare la mappa 3D (lo passa
     # run_multi_exploration.sh con FOTO=1, di serie dal 17 ottobre 2026). Senza, mappa
     # 3D grigia dalla sola geometria del lidar.
@@ -518,6 +723,8 @@ def main():
     a.droni = [int(v) for v in str(a.drone).split(',') if v.strip()]
     if a.cam_pos is not None:
         a.cam_pos = vettore3(a.cam_pos, '--cam_pos')
+    if a.cam_ir_pos is not None:
+        a.cam_ir_pos = vettore3(a.cam_ir_pos, '--cam_ir_pos')
     if a.lidar_offset is not None:
         a.lidar_offset = vettore3(a.lidar_offset, '--lidar_offset')
     if a.reale and len(a.droni) != 1:
@@ -527,13 +734,18 @@ def main():
     # always_on=0, quindi Gazebo la rende solo finche' qualcuno e' in ascolto, cioe'
     # finche' gira questo registratore con --foto. Sul drone vero nessun Gazebo.
     ponte = None
-    if a.foto and not a.reale:
+    if a.foto and not a.reale and not a.senza_ponte:
         argomenti, rinomine = [], []
         for d in a.droni:
             gz_topic = (f'/world/{a.world}/model/x500_mid360_{d - 1}'
                         f'/link/camera_link/sensor/front_camera/image')
             argomenti.append(f'{gz_topic}@sensor_msgs/msg/Image[gz.msgs.Image')
             rinomine += ['-r', f'{gz_topic}:=/drone_{d}/camera/image']
+            if a.ir:     # telecamera a infrarossi del modello: Gazebo la disegna solo se qualcuno ascolta
+                gz_ir = (f'/world/{a.world}/model/x500_mid360_{d - 1}'
+                         f'/link/camera_ir_link/sensor/ir_camera/image')
+                argomenti.append(f'{gz_ir}@sensor_msgs/msg/Image[gz.msgs.Image')
+                rinomine += ['-r', f'{gz_ir}:=/drone_{d}/camera_ir/image']
         ponte = subprocess.Popen(
             ['ros2', 'run', 'ros_gz_bridge', 'parameter_bridge', *argomenti,
              '--ros-args', *rinomine],

@@ -280,6 +280,9 @@ def main():
 
     if nome in TARATI and not os.environ.get('SPAWN') and not os.environ.get('BOX'):
         pose, (xmin, ymin, xmax, ymax, zmax) = TARATI[nome]
+        # QUOTA_ZONA (15 dicembre 2026, MAX_FLIGHT_Z di run_multi_exploration.sh): zona piu' alta per volare piu' su
+        if os.environ.get('QUOTA_ZONA'):
+            zmax = max(zmax, float(os.environ['QUOTA_ZONA']) + 0.2)
         if a.droni > len(pose):
             sys.exit(f'ERRORE: per {nome} sono tarate {len(pose)} partenze')
         partenze = [tuple(float(v) for v in p.split(',')) + (0.0,) for p in pose[:a.droni]]

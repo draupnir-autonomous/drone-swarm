@@ -1,0 +1,61 @@
+{
+ "run": "2026-12-11_1116_cubicle_office_lio_v2.0",
+ "scostamenti": {
+  "punti": 8000000,
+  "modellati_entro_10cm": 0.9981,
+  "dei_punti_modellati": {
+   "entro_1cm": 0.5886,
+   "entro_2.5cm": 0.9132,
+   "entro_5cm": 0.9904
+  },
+  "di_tutti_i_punti": {
+   "entro_1cm": 0.5875,
+   "entro_2.5cm": 0.9115,
+   "entro_5cm": 0.9885
+  },
+  "mediana_mm": 8.1,
+  "p95_mm": 31.2
+ },
+ "elementi": {
+  "pareti": 300,
+  "pilastri": 5,
+  "solai": 2,
+  "lunghezza_pareti_m": 355.55,
+  "spessore_due_facce": 17,
+  "spessore_testata": 171,
+  "spessore_dedotto_m": 0.2
+ },
+ "verita": {
+  "scatole_vere": 239,
+  "impronta_vera_ritrovata": 0.597,
+  "impronta_vera_vista_ritrovata": 0.8937,
+  "impronta_modello_giusta": 0.7968,
+  "iou": 0.5181,
+  "errore_spessore_cm": {
+   "mediana": -1.24,
+   "p95_assoluto": 21.37,
+   "pareti": 55
+  },
+  "errore_altezza_cm": {
+   "mediana": -0.79
+  }
+ },
+ "secondi": 36.9,
+ "uscite": [
+  "modello.ifc",
+  "modello_scostamenti.ifc",
+  "modello.ply",
+  "pianta.dxf",
+  "pianta.png",
+  "scostamenti.ply",
+  "scostamenti_a.png",
+  "modello_a.png",
+  "modello_scostamenti_a.png",
+  "scostamenti_b.png",
+  "modello_b.png",
+  "modello_scostamenti_b.png",
+  "confronto_verita.png",
+  "computo.csv",
+  "elementi.json"
+ ]
+}

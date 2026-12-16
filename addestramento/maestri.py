@@ -132,7 +132,8 @@ def episodio(amb, scelta, verbose=False):
         if verbose and amb.mete % 20 == 0:
             print(f'  t {amb.t:6.0f} s  foto {amb.foto_percento():5.1f}%  candidati {len(amb.candidati)}')
     vista, foto, vera = amb.conteggi()
-    return {'tempo': amb.t, 'foto': 100.0 * foto / max(vista, 1), 'vista': 100.0 * vista / vera,
+    return {'tempo': amb.t, 'rientro': amb.tempo_rientro(), 'foto': 100.0 * foto / max(vista, 1),
+            'vista': 100.0 * vista / vera,
             'percorso': amb.percorso_m, 'giri': amb.giri, 'mete': amb.mete,
             'calcolo': time.time() - t0, 'storia': list(amb.storia)}
 

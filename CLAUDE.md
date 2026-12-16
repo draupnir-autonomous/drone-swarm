@@ -49,6 +49,8 @@ di riproporre un esperimento.
 colcon build --symlink-install --continue-on-error --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
 # missione (da ros2_ws, PATH SENZA /opt/ros davanti: il gz ridotto di ROS non ha `gz sim`)
 echo N | env PF_MIN_RAM_GB=3 MOSTRA_MAPPA=0 ODOM_SOURCE=lio ./scripts/run_multi_exploration.sh <mondo> <n_droni>
+# missioni IN PARALLELO (12 dic 2026): <posti> serie isolate (SLOT), ognuna in un'unita' systemd voli-posto<k>
+./scripts/serie_parallele.sh 3 2 cubicle_office ODOM_SOURCE=lio PIANIFICATORE=epic ...   # VARIANTE_<k>="VAR=..." per posto
 # solo stima (finche' manca il pianificatore e' la prova utile)
 SOLO_STIMA=1 ODOM_SOURCE=lio ./scripts/run_multi_exploration.sh <mondo> 1
 ```
@@ -82,3 +84,12 @@ SOLO_STIMA=1 ODOM_SOURCE=lio ./scripts/run_multi_exploration.sh <mondo> 1
 - Senza pianificatore vero, in simulazione vola `volo_prova` (PIANIFICATORE=volo_prova, di serie):
   il quadrato deve stare nello spazio libero (vedi LEGGIMI).
 - Non usare il `build.sh` di livox_ros_driver2: cancella build/ e install/ di tutto il workspace.
+- Missioni in parallelo (SLOT=k, 12 dic 2026): ogni posto ha dominio ROS 40+k, partizione Gazebo, porta
+  XRCE 8888+10k, istanze PX4 10k+i (MAV_SYS_ID e modello Gazebo restano quelli dell'istanza locale i:
+  PX4_GZ_SUFFISSO in px4-rc.gzsim e rcS), cartelle /tmp/c2x_run_multi_s<k> e archivio con _s<k>; la
+  pulizia tocca solo i processi con il proprio C2X_RUN_ID. Una run SENZA posto chiude tutto (pkill
+  globale): mai lanciarla mentre girano posti. Sul PC (32 thread) 3 posti a RTF 1.0 con 15 GB di RAM.
+- Memoria condivisa DDS (14 dic 2026): ogni missione lascia segmenti Fast-DDS in /dev/shm (RAM); col
+  modo parallelo non si pulivano piu' e dopo un pomeriggio erano 16 GB, swap piena, simulazioni che si
+  inceppavano e droni contro le pareti. Ora `fastdds shm clean` (solo segmenti zombie) a fine missione
+  e nel preflight dei posti. Se le batterie peggiorano nel corso della giornata: `du -sh /dev/shm`, `free`.

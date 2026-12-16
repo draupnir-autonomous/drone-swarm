@@ -22,6 +22,7 @@
 #include <message_filters/sync_policies/approximate_time.h>
 #include <message_filters/synchronizer.h>
 #include <mutex>
+#include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <string>
 #include <thread>
@@ -110,6 +111,7 @@ private:
   int nuvola_ogni_ = 1;   // nuvola/ogni: una nuvola ogni N per mappa, frontiere e foto (CloudOdomCallback)
   bool volo_pronto_ = false, fine_dichiarata_ = false;
   double tempo_max_esplorazione_ = 0.0, tempo_max_rientro_ = 120.0, conferma_fine_ = 3.0;
+  std::string cartella_diagnosi_ = "/tmp";   // missione/cartella_diagnosi (posti in parallelo)
   // fallimenti di fila verso la stessa meta (vedi FastExplorationManager::escludiMeta)
   ros::Time t_fallimenti_;
   Eigen::Vector3f meta_fallita_ = Eigen::Vector3f::Zero();
@@ -123,6 +125,9 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr via_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr volo_pronto_sub_;
   rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr fine_volo_sub_;
+  // oggetti confermati da rileva_oggetti.py e eventi dei giri d'ispezione (ispezione.h)
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr oggetti_sub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ispezioni_pub_;
   rclcpp::Publisher<c2x_msgs::msg::ExplorationReady>::SharedPtr pronto_pub_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr salva_mappa_srv_;
   void initMissione();

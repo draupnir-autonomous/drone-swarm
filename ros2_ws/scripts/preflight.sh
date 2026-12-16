@@ -100,6 +100,18 @@ pf_clean_shm() {
   return 0
 }
 
+# Missioni in parallelo (14 dicembre 2026): solo i segmenti DDS ZOMBIE (di processi morti), con lo
+# strumento di Fast-DDS, che lascia stare quelli in uso negli altri posti. Senza, a ogni missione restavano
+# ~35 MB per segmento: dopo un pomeriggio di batterie 16 GB in /dev/shm (RAM), swap piena, simulazioni
+# che si inceppavano e drone contro le pareti (5 cadute in 29 missioni contro 0 in 12 al mattino).
+pf_clean_shm_zombie() {
+  local out
+  out=$( (command -v fastdds >/dev/null 2>&1 || source "${ROS2_SETUP:-/opt/ros/jazzy/setup.bash}" >/dev/null 2>&1
+          fastdds shm clean) 2>&1 | grep -E "zombie (segments|ports) cleaned" | tr '\n' ' ')
+  [ -n "$out" ] && pf_say "memoria condivisa DDS: $out"
+  return 0
+}
+
 # --- 3. Spazio: registri di volo ------------------------------------------
 # I .ulg sono l'unica fonte di assetto, riferimento e velocita' campionati -
 # indispensabili per capire un ribaltamento - ma solo quelli recenti servono.
@@ -194,8 +206,15 @@ preflight() {
   local scenario="${1:-empty_room}"
   local drones="${2:-3}"
   echo "[0/6] Preparazione (mondo: $(basename "$scenario" .sdf), droni: $drones)..."
-  pf_kill_stale     || return 1
-  pf_clean_shm      || return 1
+  # Missioni in parallelo (SLOT, 12 dicembre 2026): i processi e la memoria DDS degli altri posti
+  # sono vivi; la pulizia del proprio posto la fa run_multi_exploration.sh (cleanup)
+  if [ -z "${SLOT:-}" ]; then
+    pf_kill_stale     || return 1
+    pf_clean_shm      || return 1
+  else
+    pf_say "posto $SLOT: niente pulizia dei processi degli altri posti"
+    pf_clean_shm_zombie || return 1
+  fi
   pf_prune_logs     || return 1
   pf_check_resources|| return 1
   pf_check_files "$scenario" || return 1

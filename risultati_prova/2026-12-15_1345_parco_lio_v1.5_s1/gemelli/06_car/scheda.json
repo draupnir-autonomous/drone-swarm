@@ -1,0 +1,33 @@
+{
+ "id": 6,
+ "classe": "car",
+ "centro": [
+  4.367,
+  -3.607,
+  1.429
+ ],
+ "lunghezza_m": 2.966,
+ "larghezza_m": 2.447,
+ "altezza_m": 1.395,
+ "orientamento_gradi": 175.8,
+ "punti": 762892,
+ "voxel_m": 0.005,
+ "punti_colorati": 0.996,
+ "vertici": 1686428,
+ "triangoli": 38229,
+ "triangoli_con_foto": 38034,
+ "area_m2": 13.803,
+ "area_con_foto_m2": 13.747,
+ "impronta_mediana_mm": 1.72,
+ "foto_usate": 2071,
+ "texture": 1,
+ "foto_ispezione_usate": 1349,
+ "foto_infrarossi": 0,
+ "pixel_da_infrarossi": 0,
+ "foto_escluse": 0,
+ "pose_raffinate": 0,
+ "triangoli_dettaglio": 3351586,
+ "suolo_tolto": false,
+ "stato_in_volo": "ispezionato",
+ "viste_in_volo": 65
+}

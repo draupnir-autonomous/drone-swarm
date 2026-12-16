@@ -11,6 +11,7 @@
 #define _EXPLORATION_MANAGER_H_
 
 #include <Eigen/Eigen>
+#include <epic_planner/ispezione.h>
 #include <epic_planner/politica.h>
 #include <functional>
 #include <frontier_manager/frontier_manager.h>
@@ -57,6 +58,9 @@ public:
                      const Eigen::Vector3d &pos);
   void impostaVia(const Eigen::Vector3f &casa, double t) { casa_ = casa; t_via_ = t; }
   esploratore::PoliticaMete politica_;
+  // giro d'ispezione attorno agli oggetti riconosciuti (ispezione.h, pianoIspezione)
+  Ispezione ispezione_;
+  int pianoIspezione(const Eigen::Vector3d &pos);
   bool politica_attiva_ = false;
   int politica_k_ = 30;
   double politica_vel_ = 0.85;
@@ -68,10 +72,29 @@ public:
   // meta del giro classico a cui ci si e' impegnati (vedi planGlobalPath, impegno.*)
   bool impegno_attivo_ = true;
   double impegno_raggio_ = 0.5, impegno_crescita_ = 1.5, impegno_margine_ = 3.0;
+  double impegno_tolleranza_ = 0.5;   // la meta impegnata si riconosce entro tanti m (stesso tipo)
+  int meta_impegno_tipo_ = 0;
   bool meta_impegno_ = false;
   Eigen::Vector3f meta_impegno_p_ = Eigen::Vector3f::Zero();
   double meta_impegno_costo0_ = 0.0;
   ros::Time meta_impegno_t0_;
+  // perche' la meta precedente e' stata lasciata (registro [meta]): raggiunta, sparita, costo, tempo
+  std::string motivo_cambio_ = "via";
+  // NAVIGAZIONE SENZA GIRI E SENZA RITORNI (12 dicembre 2026, vedi planGlobalPath):
+  // prua/frontiera_libera: le mete di frontiera non impongono l'imbardata (NaN: si guarda dove si va);
+  // inversione/peso, inversione/acc: penalita' del primo tratto contro la velocita' attuale
+  bool prua_libera_ = true;
+  double w_inversione_ = 2.0, acc_inversione_ = 2.0;
+  double w_casa_ = 0.0;   // giro/verso_casa: il giro finisce verso la partenza
+  double zona_lato_ = 6.0, zona_peso_ = 0.0;
+  // giro/continuita: il giro precedente (punti di vista e tipo, in ordine) e il peso in s
+  std::vector<std::pair<Eigen::Vector3f, int>> giro_prec_;
+  double w_continuita_ = 0.0;   // giro/zona_lato, giro/zona_peso: giro per zone
+  // imbardata, tipo e guadagno del punto di vista scelto nel nodo della meta (meta/copia; vedi .cpp)
+  void copiaMeta(const TopoNode::Ptr &vp);
+  bool copia_meta_ = true;
+  double yawMeta(const TopoNode::Ptr &n) const;
+  double penalitaInversione(const vector<Eigen::Vector3f> &percorso, const Eigen::Vector3d &vel) const;
   void escludiMeta(const Eigen::Vector3f &p, double durata, const char *motivo);
   std::vector<Eigen::Vector3f> meteEscluse();
   // costo come getPathCost, sul percorso trovato da TopoGraph::camminiMinimi

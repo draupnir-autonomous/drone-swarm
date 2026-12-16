@@ -29,7 +29,7 @@ import open3d as o3d
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ricostruisci_mappa import maschera_eliche, pose_allo_scatto  # noqa: E402
+from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto  # noqa: E402
 
 
 def scrivi_ply(percorso, xyz, rgb, foto):
@@ -48,15 +48,17 @@ def scrivi_ply(percorso, xyz, rgb, foto):
         dati.tofile(f)
 
 
-def colora_punti(xyz, run, max_dist, eliche=True, cartella_foto=None, superficie=None):
+def colora_punti(xyz, run, max_dist, eliche=True, cartella_foto=None, superficie=None, ridotta=1, dirada=1):
     """Somma pesata dei colori dei fotogrammi per ogni punto; ritorna (rgb medio, peso).
+    ridotta=2: foto decodificate a meta' risoluzione (draft del JPEG, ~3 volte piu' veloce): per i punti
+    del gemello basta (a 1.5 m un pixel intero e' 1 mm, i punti stanno a 2-5 mm).
     cartella_foto: fotogrammi e pose.json (di serie <run>/grezzi/fotogrammi; per una nuvola raffinata
     <run>/grezzi/raffinata/fotogrammi, con le pose corrette); superficie: la superficie per la vista
     libera (di serie quella del volo, rel_mappa3d_1_1/mappa_realistica.ply)."""
     cartella_foto = cartella_foto or os.path.join(run, 'grezzi', 'fotogrammi')
     dati = json.load(open(os.path.join(cartella_foto, 'pose.json')))
     info, tele = dati['fotogrammi'], dati.get('telecamera', {})
-    info, _ = pose_allo_scatto(info, dati.get('telecamera'))
+    info, _ = pose_allo_scatto(dirada_ispezione(info, dirada), dati.get('telecamera'))
     eliche = eliche and not tele.get('reale', False)
     mesh = o3d.io.read_triangle_mesh(superficie or os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
     scena = o3d.t.geometry.RaycastingScene()
@@ -125,8 +127,13 @@ def colora_punti(xyz, run, max_dist, eliche=True, cartella_foto=None, superficie
         # vista libera: la superficie non e' davanti al punto (tolleranza di ricostruisci_mappa.py)
         vis = colpo >= dd - (0.04 + 0.03 * dd)
         idx, sel, dd = idx[vis], sel[vis], dd[vis]
-        img = np.asarray(Image.open(os.path.join(cartella_foto, f['file'])).convert('RGB'))
-        uu, vv = u[sel].astype(int), v[sel].astype(int)
+        im = Image.open(os.path.join(cartella_foto, f['file']))
+        if ridotta > 1:
+            im.draft('RGB', (im.size[0] // ridotta, im.size[1] // ridotta))
+        img = np.asarray(im.convert('RGB'))
+        sx, sy = img.shape[1] / f['w'], img.shape[0] / f['h']
+        uu = np.minimum((u[sel] * sx).astype(int), img.shape[1] - 1)
+        vv = np.minimum((v[sel] * sy).astype(int), img.shape[0] - 1)
         col = img[vv, uu].astype(np.float32)
         r2 = ((u[sel] - f['cx']) / (f['w'] / 2)) ** 2 + ((v[sel] - f['cy']) / (f['h'] / 2)) ** 2
         w = (1.0 / np.maximum(dd, 0.3) ** 2) * (1.0 - 0.4 * np.minimum(r2, 2.0) / 2.0)
@@ -230,6 +237,8 @@ def main():
                     help='oltre questa distanza un fotogramma non colora (m)')
     ap.add_argument('--punti_visore', type=int, default=4_000_000)
     ap.add_argument('--min_conteggio', type=int, default=1, help='voxel visti meno volte si scartano')
+    ap.add_argument('--dirada_ispezione', type=int, default=1,
+                    help='delle foto d\'ispezione degli oggetti (30 al secondo) una ogni N (1 = tutte)')
     a = ap.parse_args()
     run = a.run.rstrip('/')
     uscita = os.path.join(run, 'postproduzione')
@@ -237,7 +246,7 @@ def main():
     z = np.load(os.path.join(run, 'grezzi', 'punti.npz'))
     xyz = z['centri'][z['conteggi'] >= a.min_conteggio].astype(np.float32)
     print(f'[postproduzione] {len(xyz)} punti lidar a {float(z["voxel"]) * 100:.0f} cm', flush=True)
-    rgb, visti = colora_punti(xyz, run, a.max_dist)
+    rgb, visti = colora_punti(xyz, run, a.max_dist, dirada=a.dirada_ispezione)
     print(f'[postproduzione] colore dalle foto per {visti.sum()}/{len(xyz)} punti ({100 * visti.mean():.1f}%)',
           flush=True)
     scrivi_ply(os.path.join(uscita, 'nuvola_completa.ply'), xyz, rgb, visti.astype(np.uint8))

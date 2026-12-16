@@ -7,6 +7,7 @@
  * @Copyright (c) 2024 by ning-zelin, All Rights Reserved.
  */
 
+#include <limits>
 #include <boost/lexical_cast.hpp>
 #include <esploratore/cpu.hpp>
 #include <esploratore/cronometro.hpp>
@@ -69,11 +70,41 @@ void FastExplorationManager::initialize(
   nh.param("esclusione/dopo", ep_->esclusione_dopo_, 2.0);
   nh.param("esclusione/irraggiungibili", ep_->esclusione_irraggiungibili_, 30.0);
   nh.param("foto/vel_passaggio", ep_->vel_passaggio_foto_, ep_->vel_passaggio_foto_);
+  nh.param("volo_continuo/frontiera", ep_->vel_passaggio_frontiera_, ep_->vel_passaggio_frontiera_);
   // Impegno sulla meta del giro classico (3 dicembre 2026, vedi planGlobalPath)
   nh.param("impegno/attivo", impegno_attivo_, true);
   nh.param("impegno/raggio", impegno_raggio_, 0.5);
   nh.param("impegno/crescita", impegno_crescita_, 1.5);
   nh.param("impegno/margine", impegno_margine_, 3.0);
+  nh.param("impegno/tolleranza", impegno_tolleranza_, 0.5);
+  nh.param("meta/copia", copia_meta_, true);
+  nh.param("prua/frontiera_libera", prua_libera_, true);
+  nh.param("inversione/peso", w_inversione_, 2.0);
+  nh.param("inversione/acc", acc_inversione_, 2.0);
+  nh.param("giro/verso_casa", w_casa_, 0.0);
+  nh.param("giro/zona_lato", zona_lato_, 6.0);
+  nh.param("giro/zona_peso", zona_peso_, 0.0);
+  nh.param("giro/continuita", w_continuita_, 0.0);
+  // Ispezione degli oggetti riconosciuti (14 dicembre 2026, ispezione.h): spenta di serie, la
+  // accende il lancio con OGGETTI (classi della missione)
+  nh.param("ispezione/attiva", ispezione_.abilitata, false);
+  nh.param("ispezione/distanza", ispezione_.distanza, ispezione_.distanza);
+  nh.param("ispezione/raggio_min", ispezione_.raggio_min, ispezione_.raggio_min);
+  nh.param("ispezione/raggio_max", ispezione_.raggio_max, ispezione_.raggio_max);
+  nh.param("ispezione/passo", ispezione_.passo, ispezione_.passo);
+  nh.param("ispezione/sopra", ispezione_.sopra, ispezione_.sopra);
+  nh.param("ispezione/vel", ispezione_.vel, ispezione_.vel);
+  nh.param("ispezione/sicurezza", ispezione_.sicurezza, ispezione_.sicurezza);
+  nh.param("ispezione/tempo_max", ispezione_.tempo_max, ispezione_.tempo_max);
+  nh.param("ispezione/tolleranza", ispezione_.tolleranza, ispezione_.tolleranza);
+  nh.param("ispezione/portata", ispezione_.portata, ispezione_.portata);
+  nh.param("ispezione/avanti", ispezione_.avanti, ispezione_.avanti);
+  nh.param("ispezione/rialzo", ispezione_.rialzo, ispezione_.rialzo);
+  nh.param("ispezione/anelli", ispezione_.anelli, ispezione_.anelli);
+  nh.param("ispezione/basso_frazione", ispezione_.basso_frazione, ispezione_.basso_frazione);
+  nh.param("ispezione/basso_min", ispezione_.basso_min, ispezione_.basso_min);
+  nh.param("ispezione/basso_max", ispezione_.basso_max, ispezione_.basso_max);
+  nh.param("ispezione/alto_angolo", ispezione_.alto_angolo, ispezione_.alto_angolo);
   // Politica ad attenzione per la meta (fase 5 di PIANO_EPIC_RL.md): spenta di serie
   nh.param("politica/attiva", politica_attiva_, false);
   nh.param("politica/k", politica_k_, 30);
@@ -145,6 +176,17 @@ double FastExplorationManager::costoPercorso(const vector<Eigen::Vector3f> &path
   vector<Eigen::Vector3d> p;
   p.reserve(path.size());
   for (const auto &q : path) p.push_back(q.cast<double>());
+  // imbardata libera (NaN, mete di frontiera con prua/frontiera_libera): quella del moto, cioe'
+  // nessuna rotazione oltre a quelle che il percorso chiede
+  auto direzione = [&](bool dalla_fine) {
+    for (size_t k = 0; k + 1 < p.size(); ++k) {
+      const Eigen::Vector3d d = dalla_fine ? p[p.size() - 1 - k] - p[p.size() - 2 - k] : p[k + 1] - p[k];
+      if (d.head<2>().norm() > 0.2) return std::atan2(d.y(), d.x());
+    }
+    return 0.0;
+  };
+  if (std::isnan(yaw1)) yaw1 = direzione(false);
+  if (std::isnan(yaw2)) yaw2 = direzione(true);
   double t_yaw = 0.0;
   planner_manager_->calculateTimelb(p, yaw1, yaw2, t_yaw);
   return len_cost + ep_->w_yawdir_ * t_yaw;
@@ -161,7 +203,44 @@ double FastExplorationManager::costoCammino(const CamminiMinimi &cammini, const 
     if (lunghezza) *lunghezza = 1e9;
     return 2e3 + (da->center_ - a->center_).norm();
   }
-  return costoPercorso(punti, yaw_da, a->yaw_, lunghezza);
+  return costoPercorso(punti, yaw_da, yawMeta(a), lunghezza);
+}
+
+// IMBARDATA DELLA META (12 dicembre 2026). Il lidar vede a 360 gradi: per le mete di frontiera
+// l'imbardata del punto di vista (verso l'ammasso, come in FUEL per una telecamera in avanti) non
+// serve, e imporla a ogni meta faceva girare il drone su se stesso: run 2026-12-11_1009 (cubicle
+// office) 34.8 giri d'imbardata in 318 s, ~88 gradi per meta, 31 s di rotazione da fermo, 101 s in
+// moto sotto 1 m/s. Con prua/frontiera_libera la meta di frontiera ha imbardata libera (NaN): nel
+// costo quella del moto (costoPercorso), nella traiettoria quella dell'ultimo tratto
+// (FastPlannerManager::planExploreTraj). Le mete per la webcam (tipo 1) tengono la loro.
+double FastExplorationManager::yawMeta(const TopoNode::Ptr &n) const {
+  return (prua_libera_ && n && n->tipo_ == 0) ? std::numeric_limits<double>::quiet_NaN() : n->yaw_;
+}
+
+// PENALITA' D'INVERSIONE (12 dicembre 2026, osservazione dell'utente: "prende una strada ma poi
+// torna sui suoi passi e va da un'altra parte"). Il giro si rifa' ogni 0.2-0.6 s dalla posizione
+// attuale senza tener conto del moto (la stima di EPIC, estimiateVdirCost, non era mai usata): una
+// meta alle spalle con costo simile vinceva. Misura (scripts/inversioni.py): 26-29 inversioni a
+// missione in cubicle_office, una ogni 12 s, 55-117 m di strada ripercorsa (14-25%). Qui il primo
+// tratto verso una meta costa in piu' il tempo di frenare e ripartire nella sua direzione:
+// peso x |v| (1 - cos angolo) / acc, con la direzione presa a ~1.5 m lungo il percorso.
+double FastExplorationManager::penalitaInversione(const vector<Eigen::Vector3f> &percorso,
+                                                  const Eigen::Vector3d &vel) const {
+  if (w_inversione_ <= 0.0 || percorso.size() < 2) return 0.0;
+  const Eigen::Vector2d v = vel.head<2>();
+  const double modulo = v.norm();
+  if (modulo < 0.3) return 0.0;
+  Eigen::Vector2d d = Eigen::Vector2d::Zero();
+  double fatta = 0.0;
+  for (size_t k = 0; k + 1 < percorso.size(); ++k) {
+    const Eigen::Vector2d tratto = (percorso[k + 1] - percorso[k]).head<2>().cast<double>();
+    d += tratto;
+    fatta += tratto.norm();
+    if (fatta > 1.5) break;
+  }
+  if (d.norm() < 0.2) return 0.0;
+  const double coseno = v.dot(d) / (modulo * d.norm());
+  return w_inversione_ * modulo * (1.0 - coseno) / std::max(acc_inversione_, 0.1);
 }
 
 // METE ESCLUSE (porting ROS2, 2 dicembre 2026). Il giro globale (che stima i percorsi con
@@ -358,6 +437,11 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
            (fabs(diff) / planner_manager_->gcopter_config_->yaw_max_vel);
   };
   ros::Time start = ros::Time::now();
+  // giro d'ispezione in corso o da cominciare: prima dell'esplorazione (ispezione.h)
+  if (ispezione_.abilitata) {
+    const int r = pianoIspezione(pos);
+    if (r >= 0) return r;
+  }
   vector<TopoNode::Ptr> viewpoints;
   const std::vector<Eigen::Vector3f> escluse = meteEscluse();
   frontier_manager_ptr_->mete_escluse_ = escluse;
@@ -446,8 +530,16 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
       // punto di vista, senza effetto finche' il costo d'imbardata era commentato)
       distance_lastgoal2vp[i] =
           last_goal_reachable ? costoCammino(dalla_meta, ed_->next_goal_node_,
-                                             ed_->next_goal_node_->yaw_, viewpoints[i])
+                                             yawMeta(ed_->next_goal_node_), viewpoints[i])
                               : distance_odom2vp[i];
+      // primo tratto contro il moto attuale (vedi penalitaInversione)
+      if (distance_odom2vp[i] < 2e3) {
+        vector<Eigen::Vector3f> punti;
+        dal_drone.percorso(viewpoints[i], punti);
+        const double pen = penalitaInversione(punti, vel);
+        distance_odom2vp[i] += pen;
+        if (distance_lastgoal2vp[i] < 2e3) distance_lastgoal2vp[i] += pen;
+      }
     }
   }
   ros::Time t_end_cvp_1 = ros::Time::now();
@@ -511,8 +603,8 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
       if (!ok && (esito == ParallelBubbleAstar::NO_PATH || esito == ParallelBubbleAstar::END_FAIL))
         escludiMeta(viewpoints[i]->center_, ep_->esclusione_irraggiungibili_, "irraggiungibile");
       if (!ok) continue;
-      const double costo = costoPercorso(percorso, curr_yaw, viewpoints[i]->yaw_,
-                                         &lunghezza_odom2vp[i]);
+      const double costo = costoPercorso(percorso, curr_yaw, yawMeta(viewpoints[i]),
+                                         &lunghezza_odom2vp[i]) + penalitaInversione(percorso, vel);
       distance_odom2vp[i] = costo;
       distance_lastgoal2vp[i] = costo;
       ++trovati;
@@ -555,9 +647,10 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
       ed_->global_tour_.clear();
       ed_->global_tour_.emplace_back(pos.cast<float>());
       ed_->global_tour_.emplace_back(viewpoint_reachable[k]->center_);
-      planner_manager_->local_data_.end_yaw_ = viewpoint_reachable[k]->yaw_;
+      planner_manager_->local_data_.end_yaw_ = yawMeta(viewpoint_reachable[k]);
       ed_->tipo_meta_ = viewpoint_reachable[k]->tipo_;
       ed_->guadagno_meta_ = viewpoint_reachable[k]->guadagno_;
+      copiaMeta(viewpoint_reachable[k]);
       planner_manager_->topo_graph_->removeNodes(viewpoints);
       planner_manager_->graph_visualizer_->vizTour(ed_->global_tour_, VizColor::RED, "global");
       updateGoalNode();
@@ -569,7 +662,10 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
     ed_->global_tour_.clear();
     ed_->global_tour_.emplace_back(pos.cast<float>());
     ed_->global_tour_.emplace_back(viewpoint_reachable.front()->center_);
-    planner_manager_->local_data_.end_yaw_ = viewpoint_reachable.front()->yaw_;
+    planner_manager_->local_data_.end_yaw_ = yawMeta(viewpoint_reachable.front());
+    ed_->tipo_meta_ = viewpoint_reachable.front()->tipo_;
+    ed_->guadagno_meta_ = viewpoint_reachable.front()->guadagno_;
+    copiaMeta(viewpoint_reachable.front());
     planner_manager_->topo_graph_->removeNodes(viewpoints);
     return SUCCEED;
   }
@@ -609,15 +705,38 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
           mat(i, j) = mat(j, i) = 2e3 + (a->center_ - b->center_).norm();
           continue;
         }
-        mat(i, j) = costoPercorso(punti, a->yaw_, b->yaw_);
+        mat(i, j) = costoPercorso(punti, yawMeta(a), yawMeta(b));
         std::reverse(punti.begin(), punti.end());
-        mat(j, i) = costoPercorso(punti, b->yaw_, a->yaw_);
+        mat(j, i) = costoPercorso(punti, yawMeta(b), yawMeta(a));
       }
     }
   }
-  // trick 往远走
+  // GIRO PER ZONE (12 dicembre 2026): con giro/zona_peso > 0 ogni passaggio fra due zone (quadrati
+  // di giro/zona_lato m in pianta) costa zona_peso s in piu', anche il primo tratto dal drone: il
+  // giro finisce una zona prima di passare alla successiva invece di zigzagare fra mete sparse.
+  if (zona_peso_ > 0.0 && zona_lato_ > 0.1) {
+    auto zona = [&](const Eigen::Vector3f &p) {
+      return std::make_pair((int)std::floor(p.x() / zona_lato_), (int)std::floor(p.y() / zona_lato_));
+    };
+    const auto zona_drone = zona(planner_manager_->topo_graph_->odom_node_->center_);
+    std::vector<std::pair<int, int>> zone(dim);
+    for (int i = 1; i < dim; ++i) zone[i] = zona(viewpoint_reachable[i - 1]->center_);
+    for (int i = 1; i < dim; ++i) {
+      if (zone[i] != zona_drone) mat(0, i) += zona_peso_;
+      for (int j = 1; j < dim; ++j)
+        if (i != j && zone[i] != zone[j]) mat(i, j) += zona_peso_;
+    }
+  }
+  // FINE DEL GIRO. EPIC ("trick 往远走", vai lontano) faceva finire il giro sulla meta piu' lontana
+  // dal drone: a esplorazione finita il drone era lontano da casa (rientro 22-64 m in cubicle_office,
+  // 7-14% della strada). Con giro/verso_casa > 0 (12 dicembre 2026) l'arco di ritorno costa peso x il
+  // tempo in linea d'aria fino alla partenza: l'ultima meta del giro e' vicina a casa.
   for (int i = 1; i < dim; ++i) {
-    mat(i, 0) = 2e3 - viewpoint_reachable_distance2[i - 1] * 0.2;
+    if (w_casa_ > 0.0)
+      mat(i, 0) = 2e3 + w_casa_ * (viewpoint_reachable[i - 1]->center_ - casa_).head<2>().norm() /
+                            (ep_->v_max_ / 2.0);
+    else
+      mat(i, 0) = 2e3 - viewpoint_reachable_distance2[i - 1] * 0.2;
   }
   for (int i = 0; i < dim; ++i) {
     for (int j = 1; j < dim; ++j) {
@@ -627,6 +746,25 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
         }
       }
     }
+  }
+  // CONTINUITA' DEL GIRO (14 dicembre 2026, giro/continuita s). Il giro si rifa' da capo a ogni
+  // ciclo: l'impegno tiene la meta finche' c'e', ma quando sparisce (frontiera vista da lontano: 60-71
+  // mete di frontiera su 72-83 lasciate a ~2.5 m, cubicle_office) la nuova prima meta puo' stare da
+  // tutt'altra parte, e 3/4 delle inversioni di rotta (~100 m buttati a missione) venivano subito
+  // dopo un cambio di meta. Ora la prima meta del giro precedente che c'e' ancora (stesso tipo, entro
+  // 1.5 m) parte avvantaggiata di w_continuita_ s su tutte le altre.
+  if (w_continuita_ > 0.0 && !giro_prec_.empty()) {
+    int succ = -1;
+    for (const auto &g : giro_prec_) {
+      for (int i = 1; i < dim && succ < 0; ++i)
+        if (viewpoint_reachable[i - 1]->tipo_ == g.second &&
+            (viewpoint_reachable[i - 1]->center_ - g.first).norm() < 1.5f)
+          succ = i;
+      if (succ >= 0) break;
+    }
+    if (succ >= 0)
+      for (int j = 1; j < dim; ++j)
+        if (j != succ) mat(0, j) += w_continuita_;
   }
   delete m_matrice;
   vector<int> indices;
@@ -657,18 +795,40 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
   int forzata = -1;
   {
     const Eigen::Vector3f qui = planner_manager_->topo_graph_->odom_node_->center_;
+    motivo_cambio_ = meta_impegno_ ? "raggiunta" : "via";
     if (impegno_attivo_ && meta_impegno_ && (meta_impegno_p_ - qui).norm() > impegno_raggio_) {
-      for (int i = 0; i < (int)viewpoint_reachable.size(); ++i)
-        if ((viewpoint_reachable[i]->center_ - meta_impegno_p_).norm() < 0.5f) {
-          forzata = i;
-          break;
+      motivo_cambio_ = "sparita";
+      // TOLLERANZA (12 dicembre 2026): i punti di vista si ricampionano a ogni giro e la meta
+      // impegnata ricompare spostata; entro 0.5 m (come prima) il 22-32% dei cambi di meta era la
+      // stessa meta spostata di 0.5-1.5 m, e ogni nuova scelta poteva saltare lontano. Con
+      // impegno/tolleranza > 0.5 si tiene il punto di vista dello stesso tipo piu' vicino entro quella.
+      if (impegno_tolleranza_ <= 0.5) {
+        for (int i = 0; i < (int)viewpoint_reachable.size(); ++i)
+          if ((viewpoint_reachable[i]->center_ - meta_impegno_p_).norm() < 0.5f) {
+            forzata = i;
+            break;
+          }
+      } else {
+        float vicina = (float)impegno_tolleranza_;
+        for (int i = 0; i < (int)viewpoint_reachable.size(); ++i) {
+          if (viewpoint_reachable[i]->tipo_ != meta_impegno_tipo_) continue;
+          const float d = (viewpoint_reachable[i]->center_ - meta_impegno_p_).norm();
+          if (d < vicina) {
+            vicina = d;
+            forzata = i;
+          }
         }
+      }
       if (forzata >= 0) {
         const double costo = viewpoint_reachable_distance2[forzata];
         const double durata = (ros::Time::now() - meta_impegno_t0_).toSec();
-        if (costo > impegno_crescita_ * meta_impegno_costo0_ + impegno_margine_ ||
-            durata > 2.0 * meta_impegno_costo0_ + 10.0)
+        if (costo > impegno_crescita_ * meta_impegno_costo0_ + impegno_margine_) {
           forzata = -1;
+          motivo_cambio_ = "costo";
+        } else if (durata > 2.0 * meta_impegno_costo0_ + 10.0) {
+          forzata = -1;
+          motivo_cambio_ = "tempo";
+        }
       }
     }
     if (forzata >= 0) {
@@ -678,6 +838,7 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
     } else if (indices.size() >= 2) {
       meta_impegno_ = true;
       meta_impegno_p_ = viewpoint_reachable[indices[1] - 1]->center_;
+      meta_impegno_tipo_ = viewpoint_reachable[indices[1] - 1]->tipo_;
       meta_impegno_costo0_ = viewpoint_reachable_distance2[indices[1] - 1];
       meta_impegno_t0_ = ros::Time::now();
     }
@@ -691,6 +852,9 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
       ed_->global_tour_.emplace_back(viewpoint_reachable[i - 1]->center_);
     }
   }
+  giro_prec_.clear();
+  for (auto &i : indices)
+    if (i > 0) giro_prec_.emplace_back(viewpoint_reachable[i - 1]->center_, viewpoint_reachable[i - 1]->tipo_);
   if (!last_goal_reachable)
     last_frame_value = viewpoint_reachable_distance[indices[1]];
 
@@ -699,11 +863,89 @@ int FastExplorationManager::planGlobalPath(const Eigen::Vector3d &pos,
   planner_manager_->graph_visualizer_->vizTour(ed_->global_tour_, VizColor::RED,
                                                "global");
 
-  planner_manager_->local_data_.end_yaw_ =
-      viewpoint_reachable[indices[1] - 1]->yaw_;
+  planner_manager_->local_data_.end_yaw_ = yawMeta(viewpoint_reachable[indices[1] - 1]);
   ed_->tipo_meta_ = viewpoint_reachable[indices[1] - 1]->tipo_;
   ed_->guadagno_meta_ = viewpoint_reachable[indices[1] - 1]->guadagno_;
+  copiaMeta(viewpoint_reachable[indices[1] - 1]);
   updateGoalNode();
+  return SUCCEED;
+}
+
+// 14 dicembre 2026: il nodo della meta (next_goal_node_, un nodo suo che updateGoalNode sposta sul
+// punto del giro) prende imbardata, tipo e guadagno del punto di vista scelto. Prima restavano quelli
+// di nascita (0: frontiera, prua a est): il passaggio in volo sulle mete foto (foto/vel_passaggio,
+// callExplorationPlanner, "meta->tipo_ == 1") non scattava mai, il controllo d'arrivo della FSM
+// confrontava la prua del drone con l'est e i costi dalla meta corrente (getPathCost, costoCammino)
+// contavano la rotazione da 0.
+void FastExplorationManager::copiaMeta(const TopoNode::Ptr &vp) {
+  if (!vp || !copia_meta_) return;
+  ed_->next_goal_node_->yaw_ = vp->yaw_;
+  ed_->next_goal_node_->tipo_ = vp->tipo_;
+  ed_->next_goal_node_->guadagno_ = vp->guadagno_;
+}
+
+// ISPEZIONE DEGLI OGGETTI (14 dicembre 2026, vedi ispezione.h): in testa a planGlobalPath. -1 =
+// nessun giro d'ispezione, si esplora; altrimenti la meta e' la tappa corrente del giro, con la prua
+// verso il centro dell'oggetto, e il giro globale ha due punti (drone, tappa) come con la politica.
+int FastExplorationManager::pianoIspezione(const Eigen::Vector3d &pos) {
+  const double ora = ros::Time::now().toSec();
+  auto &mappa = planner_manager_->lidar_map_interface_;
+  // quota di volo DOVE STA IL DRONE: al centro dell'oggetto la mappa del terreno prende l'oggetto per
+  // suolo (tetto di un SUV a 2.15 m -> giro a 3.4 m, 14 dicembre 2026)
+  auto quota_volo = [&](double, double) -> double {
+    if (mappa->suoloAttivo()) return mappa->quotaVolo(float(pos.x()), float(pos.y()));
+    return std::min(std::max(pos.z(), double(mappa->lp_->quota_volo_min_)), double(mappa->lp_->quota_volo_max_));
+  };
+  // tappe fuori dalla zona da esplorare (in pianta, 0.3 m di margine) come dentro un ostacolo: il percorso
+  // non ci arriva e la FSM le escludeva solo dopo i fallimenti (auto al bordo del parco, 14 dicembre 2026:
+  // tre tappe, giro da 101 s contro 56-64). La quota no: l'anello alto sta sopra la zona (3.1 m contro 2.2).
+  const Eigen::Vector3f zmin = mappa->lp_->global_box_min_boundary_, zmax = mappa->lp_->global_box_max_boundary_;
+  auto dist_occ = [&](const Eigen::Vector3d &p) {
+    if (p.x() < zmin.x() + 0.3 || p.y() < zmin.y() + 0.3 || p.x() > zmax.x() - 0.3 || p.y() > zmax.y() - 0.3)
+      return 0.0;
+    return double(mappa->getDisToOcc(p));
+  };
+  if (ispezione_.attiva()) {
+    ispezione_.avanza(pos, ora);
+    // tappa esclusa dalla FSM (percorso fallito di continuo): la successiva
+    if (ispezione_.attiva())
+      for (const auto &e : meteEscluse())
+        if ((ispezione_.tappa().cast<float>() - e).norm() < 0.5f) {
+          ROS_WARN("[ispezione] tappa %zu irraggiungibile: la salto", ispezione_.indice());
+          ispezione_.salta(ora);
+          break;
+        }
+  }
+  if (!ispezione_.attiva()) {
+    // fascia in cui il pianificatore tiene i punti del percorso (FastPlannerManager: pavimento e tetto
+    // del ponte, tetto alzato di ispezione/rialzo durante il giro); col volo dal suolo il pavimento e'
+    // la quota di volo li'
+    // (5 e 10 cm di margine: il ponte rialza i riferimenti sotto il suo pavimento, 0.1 m sopra volo/quota_min)
+    const double fondo = mappa->suoloAttivo() ? quota_volo(pos.x(), pos.y())
+                                              : double(mappa->lp_->quota_volo_min_) + 0.15;
+    const double cielo = mappa->suoloAttivo() ? quota_volo(pos.x(), pos.y()) + ispezione_.rialzo
+                                              : double(mappa->lp_->quota_volo_max_) + ispezione_.rialzo - 0.1;
+    if (!ispezione_.scegli(pos, quota_volo, dist_occ, ora, fondo, cielo)) return -1;
+    const auto &o = ispezione_.oggetto();
+    std::string quote;
+    for (double z : ispezione_.quote()) quote += (quote.empty() ? "" : " poi ") + std::to_string(z).substr(0, 4);
+    ROS_WARN("[ispezione] giro attorno all'oggetto %d (%s) in (%.1f, %.1f, %.1f), %.1f x %.1f x %.1f m: "
+             "%zu tappe a %.1f m, %zu anelli a quota %s m", o.id, o.classe.c_str(), o.centro.x(), o.centro.y(),
+             o.centro.z(), o.dimensioni.x(), o.dimensioni.y(), o.dimensioni.z(), ispezione_.tappe(),
+             ispezione_.raggio(), ispezione_.quote().size(), quote.c_str());
+  }
+  const Eigen::Vector3f tappa = ispezione_.tappa().cast<float>();
+  ed_->global_tour_.clear();
+  ed_->global_tour_.emplace_back(pos.cast<float>());
+  ed_->global_tour_.emplace_back(tappa);
+  const double yaw = ispezione_.yawTappa();
+  planner_manager_->local_data_.end_yaw_ = yaw;
+  ed_->tipo_meta_ = 2;
+  ed_->guadagno_meta_ = 0.0;
+  ed_->next_goal_node_->yaw_ = float(yaw);
+  ed_->next_goal_node_->tipo_ = 2;
+  updateGoalNode();
+  planner_manager_->graph_visualizer_->vizTour(ed_->global_tour_, VizColor::RED, "global");
   return SUCCEED;
 }
 
@@ -778,9 +1020,11 @@ void FastExplorationManager::updateGoalNode() {
   // (strada ripercorsa: in cubicle_office il 46% delle celle da 1 m attraversate piu' volte).
   if ((goal - ed_->next_goal_node_->center_).norm() > 0.3f) {
     const Eigen::Vector3f da = ed_->global_tour_[0];
-    ROS_INFO("[meta] (%.1f, %.1f, %.1f) a %.1f m in linea d'aria, giro di %zu mete, %s, guadagno %.0f",
+    ROS_INFO("[meta] (%.1f, %.1f, %.1f) a %.1f m in linea d'aria, giro di %zu mete, %s, guadagno %.0f, "
+             "precedente %s",
              goal.x(), goal.y(), goal.z(), (goal - da).norm(), ed_->global_tour_.size() - 1,
-             ed_->tipo_meta_ == 1 ? "foto" : "frontiera", ed_->guadagno_meta_);
+             ed_->tipo_meta_ == 1 ? "foto" : (ed_->tipo_meta_ == 2 ? "ispezione" : "frontiera"),
+             ed_->guadagno_meta_, motivo_cambio_.c_str());
   }
 
   struct PairPtrHash {

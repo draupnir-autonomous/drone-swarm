@@ -1,0 +1,41 @@
+{
+ "run": "2026-12-15_1546_parco_lio_v1.0_s1_pc",
+ "nuvola": {
+  "uscita": 0,
+  "secondi": 185,
+  "colore": "[colora_gpu] colore dalle foto per 15064004/20428212 punti (73.7%), 5078 foto in 184 s -> /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1_pc/postproduzione/nuvola_tutti_i_punti.ply"
+ },
+ "texture": {
+  "uscita": 0,
+  "secondi": 345,
+  "ultima_riga": "[texture] /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1_pc/postproduzione/superficie_texture/superficie.obj (1 texture 8192x8192) in 344 s"
+ },
+ "texture_area": {
+  "m2": 1846.6,
+  "con_texture": 0.4128,
+  "zona_m2": 1363.1,
+  "zona_con_texture": 0.3853
+ },
+ "copertura": {
+  "campioni": 400000,
+  "visibile_dal_volo": 0.82,
+  "entro_cm": 10.0,
+  "posizioni_di_volo": 345,
+  "tutto": {
+   "ricostruita": 0.638,
+   "fotografata": 0.156
+  },
+  "suolo": {
+   "ricostruita": 0.792,
+   "fotografata": 0.212
+  },
+  "oggetti_e_strutture": {
+   "ricostruita": 0.537,
+   "fotografata": 0.119
+  }
+ },
+ "missione": {
+  "riga": "2026-12-15_1546       -   16%       0    148    69%   4.6     33 m  0.69     0.0%    0    0.03"
+ },
+ "secondi_post": 549
+}

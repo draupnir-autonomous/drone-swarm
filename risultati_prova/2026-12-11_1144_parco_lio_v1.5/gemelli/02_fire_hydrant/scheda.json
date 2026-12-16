@@ -1,0 +1,38 @@
+{
+ "id": 2,
+ "classe": "fire hydrant",
+ "centro": [
+  -5.016,
+  -8.187,
+  0.539
+ ],
+ "lunghezza_m": 0.369,
+ "larghezza_m": 0.359,
+ "altezza_m": 0.767,
+ "orientamento_gradi": 168.2,
+ "punti": 18077,
+ "voxel_m": 0.005,
+ "punti_colorati": 1.0,
+ "vertici": 42731,
+ "triangoli": 3996,
+ "triangoli_con_foto": 3878,
+ "area_m2": 0.696,
+ "area_con_foto_m2": 0.675,
+ "impronta_mediana_mm": 3.36,
+ "foto_usate": 36,
+ "texture": 1,
+ "triangoli_dettaglio": 83637,
+ "suolo_tolto": true,
+ "stato_in_volo": "confermato",
+ "viste_in_volo": 33,
+ "fedelta": {
+  "modello": "idrante",
+  "distanza_mediana_cm": 0.97,
+  "distanza_p90_cm": 1.91,
+  "distanza_p95_cm": 2.17,
+  "vertici_entro_1cm": 0.518,
+  "vertici_entro_2cm": 0.919,
+  "forma_vera_coperta_entro_2cm": 0.686,
+  "forma_vera_coperta_entro_5cm": 0.931
+ }
+}

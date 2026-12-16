@@ -85,14 +85,17 @@ void FastExplorationFSM::FSMCallback(const ros::TimerEvent &e) {
       // classico teneva per primo un punto di vista gia' raggiunto (la sua zona da li' non risulta
       // fotografata) e ci pianificava traiettorie di 0.00 m all'infinito; il drone a meta oscilla di
       // qualche centimetro attorno a lei.
-      if ((goal - fd_->odom_pos_).norm() < 0.3) {
+      // (le tappe del giro d'ispezione, meta di tipo 2, avanzano in pianoIspezione)
+      if (expl_manager_->ed_->tipo_meta_ != 2 && (goal - fd_->odom_pos_).norm() < 0.3) {
         // Porting ROS2: la meta e' gia' sotto il drone ma e' ancora nel giro (cio' che doveva
         // vedere non si vede da li'): esclusa per un po', e la ripianificazione passa alle altre.
         // Con le mete della rete il giro ha sempre 2 punti: la rete risceglieva la stessa meta e
         // FINISH <-> PLAN_TRAJ andava avanti (cubicle_office, 2 dic 2026: 6882 volte, drone fermo
         // il 96% di 28 minuti).
         float dyaw = 0.0f;
-        if (expl_manager_->ed_->next_goal_node_)
+        // meta di frontiera con prua libera (12 dicembre 2026): nessuna imbardata da raggiungere
+        if (expl_manager_->ed_->next_goal_node_ &&
+            !std::isnan(expl_manager_->yawMeta(expl_manager_->ed_->next_goal_node_)))
           dyaw = std::fabs(std::remainder(
               expl_manager_->ed_->next_goal_node_->yaw_ - fd_->odom_yaw_, 2.0 * M_PI));
         // prua ancora lontana da quella della meta (oltre 20 gradi): deve girarsi per vedere,

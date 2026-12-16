@@ -142,20 +142,18 @@
       <child>lidar_sensor_link</child>
     </joint>
 
-    <!-- Telecamera frontale: serve SOLO a registrare un video da cui generare
-         a posteriori una ricostruzione 3D densa (LingBot-Map e simili). Non
-         entra in nessun anello di controllo o di pianificazione: l'esplorazione
-         continua a lavorare esclusivamente sul lidar.
+    <!-- Telecamera frontale: la TOALLIN 2K del drone vero. Non entra in nessun anello di controllo:
+         la usano lo strato telecamera del pianificatore (dove fotografare), la mappa realistica
+         (registra_mappa.py), il riconoscimento degli oggetti (rileva_oggetti.py) e i gemelli digitali.
          Montata SUBITO SOTTO IL LIDAR come sul drone vero (1 dicembre 2026:
          0.16 m davanti, 0.05 m sotto il Pixhawk, stimati: il lidar in piano ha
          il fondo 3 cm sotto) e inclinata leggermente in basso (-0.15 rad,
          ~8.6 gradi) perche' volando a 1 m di quota l'orizzonte occupa meta'
          inquadratura e il pavimento vicino serve alla ricostruzione.
          scripts/registra_mappa.py legge posa e campo da qui.
-         Risoluzione e frequenza tenute basse di proposito: ogni fotogramma e'
-         un rendering in piu' per Gazebo, che gia' fatica con tre droni su
-         questa macchina. 640x480 a 15 Hz e' sopra i 518x378 usati dal modello
-         di ricostruzione, quindi non e' il collo di bottiglia della qualita'. -->
+         Risoluzione e frequenza (14 dicembre 2026): quelle vere della webcam, 2560x1440 a 30 Hz.
+         Fino al 14 dicembre 5 Hz per risparmiare rendering a Gazebo; su questa macchina (RTX 5070)
+         il costo e' misurato in risultati_prova/2026-12-14_webcam_30fps/LEGGIMI.txt. -->
     <link name="camera_link">
       <pose relative_to="base_link">0.16 0 -0.05 0 0.15 0</pose>
       <inertial>
@@ -175,27 +173,29 @@
              droni un nome fisso farebbe interlacciare i fotogrammi di tutti.
              Lasciandolo derivare, gz include il nome del modello, che PX4 rende
              unico per istanza (x500_mid360_<i>). -->
-        <!-- 5 Hz invece di 15: la mappa realistica (registra_mappa.py) usa al
-             massimo 2-3 fotogrammi chiave al secondo, e ogni fotogramma in piu'
-             e' rendering sottratto alla simulazione. -->
-        <update_rate>5</update_rate>
+        <!-- 30 Hz come la webcam vera (14 dicembre 2026, prima 5): il rilevatore degli oggetti
+             guarda il fotogramma piu' recente (conferma in meno di un secondo invece di 2-3), la
+             mappa sceglie il fotogramma piu' nitido fra quelli vicini e durante le ispezioni i
+             gemelli digitali ricevono le foto fitte. -->
+        <update_rate>30</update_rate>
         <always_on>0</always_on>
         <visualize>false</visualize>
-        <!-- TOALLIN 2K QHD "Hello-Pro F" (10 dicembre 2026: la webcam che montera' l'utente):
+        <!-- TOALLIN 2K QHD "Hello-Pro F" (10 dicembre 2026: la webcam del drone vero):
              2560x1440 a 30 fps, obiettivo da 92 gradi. Per le webcam il campo dichiarato e'
-             quello diagonale: in 16:9 sono 84.1 gradi in un verso (1.4685 rad) e 53.8 nell'altro.
-             MONTATA GIRATA DI 90 GRADI (in verticale): immagine 1440x2560, 53.8 gradi in
-             orizzontale (0.9395 rad) e 84.1 in verticale. Dritta (2560x1440, 1.4685) le cime dei
-             muri e il pavimento negli angoli stretti restavano senza foto (run 1545, 1552). Fino
-             al 10 dicembre: 90 gradi a 640x480 (4:3, 73.7 in verticale). Niente distorsione:
-             quella vera dell'obiettivo grandangolare va tolta calibrando la webcam prima di
-             colorare. Lo strato foto del pianificatore e la mappa realistica leggono campo e
-             immagine da qui (esplorazione.launch.py, registra_mappa.py). -->
+             quello diagonale: in 16:9 sono 84.1 gradi in orizzontale (1.4685 rad) e 53.8 in
+             verticale. MONTATA DRITTA, in orizzontale (14 dicembre 2026, com'e' sul drone vero).
+             Dal 10 al 14 dicembre era girata di 90 gradi (1440x2560, 53.8 gradi in orizzontale,
+             0.9395 rad) perche' dritta lasciava senza foto le cime dei muri e il pavimento negli
+             angoli stretti (run 1545, 1552, 10 dicembre): col campo verticale piu' stretto lo strato
+             foto del pianificatore chiede piu' punti di vista. Fino al 10 dicembre: 90 gradi a 640x480.
+             Niente distorsione: quella vera dell'obiettivo grandangolare va tolta calibrando la
+             webcam prima di colorare. Lo strato foto del pianificatore e la mappa realistica
+             leggono campo e immagine da qui (esplorazione.launch.py, registra_mappa.py). -->
         <camera>
-          <horizontal_fov>0.9395</horizontal_fov>
+          <horizontal_fov>1.4685</horizontal_fov>
           <image>
-            <width>1440</width>
-            <height>2560</height>
+            <width>2560</width>
+            <height>1440</height>
             <format>R8G8B8</format>
           </image>
           <clip>
@@ -209,6 +209,52 @@
     <joint name="camera_joint" type="fixed">
       <parent>base_link</parent>
       <child>camera_link</child>
+    </joint>
+
+    <!-- Telecamera a INFRAROSSI della webcam (14 dicembre 2026): la TOALLIN 2K e' una webcam "Windows
+         Hello", con una seconda telecamera monocromatica nel vicino infrarosso accanto all'obiettivo a
+         colori. Risoluzione, campo e posizione NON sono dichiarati dal costruttore: qui 640x360 a 30 Hz,
+         72 gradi in orizzontale, 2.5 cm a destra dell'obiettivo a colori (da misurare sulla webcam
+         vera, con v4l2-ctl e l'elenco dei formati). Gazebo non simula l'infrarosso: disegna la scena in
+         scala di grigi con la stessa luce, quindi serve solo a provare il percorso dei dati (IR=1 in
+         run_multi_exploration.sh, opzione ir di registra_mappa.py, gemello_digitale.py). Senza nessuno in ascolto
+         Gazebo non la disegna (come front_camera). -->
+    <link name="camera_ir_link">
+      <pose relative_to="base_link">0.16 -0.025 -0.05 0 0.15 0</pose>
+      <inertial>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>0.0000001</ixx>
+          <iyy>0.0000001</iyy>
+          <izz>0.0000001</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="ir_camera" type="camera">
+        <gz_frame_id>camera_ir_link</gz_frame_id>
+        <update_rate>30</update_rate>
+        <always_on>0</always_on>
+        <visualize>false</visualize>
+        <camera>
+          <horizontal_fov>1.2566</horizontal_fov>
+          <image>
+            <width>640</width>
+            <height>360</height>
+            <format>L8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>20.0</far>
+          </clip>
+        </camera>
+      </sensor>
+    </link>
+
+    <joint name="camera_ir_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_ir_link</child>
     </joint>
   </model>
 </sdf>

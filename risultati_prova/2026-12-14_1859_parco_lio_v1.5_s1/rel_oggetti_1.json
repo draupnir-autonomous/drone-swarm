@@ -1,0 +1,170 @@
+{
+ "classi": [
+  "car",
+  "fire hydrant"
+ ],
+ "rilevatore": "onnx",
+ "rilevazioni": 4657,
+ "localizzate": 3600,
+ "foto_elaborate": 11915,
+ "secondi_di_calcolo": 376.4,
+ "oggetti": [
+  {
+   "id": 1,
+   "classe": "car",
+   "centro": [
+    -0.674,
+    -11.298,
+    0.859
+   ],
+   "dimensioni": [
+    3.87,
+    1.913,
+    1.352
+   ],
+   "viste": 1578,
+   "punti": 16746,
+   "punteggio": 0.958,
+   "stato": "ispezionato",
+   "viste_al_secondo_max": 30.5,
+   "primo": 7.0,
+   "ultimo": 530.94
+  },
+  {
+   "id": 2,
+   "classe": "fire hydrant",
+   "centro": [
+    -5.056,
+    -7.989,
+    0.474
+   ],
+   "dimensioni": [
+    0.826,
+    0.792,
+    0.765
+   ],
+   "viste": 1054,
+   "punti": 833,
+   "punteggio": 0.963,
+   "stato": "ispezionato",
+   "viste_al_secondo_max": 30.0,
+   "primo": 18.65,
+   "ultimo": 536.38
+  },
+  {
+   "id": 3,
+   "classe": "car",
+   "centro": [
+    -8.903,
+    -11.253,
+    1.158
+   ],
+   "dimensioni": [
+    4.821,
+    2.272,
+    1.875
+   ],
+   "viste": 348,
+   "punti": 25037,
+   "punteggio": 0.859,
+   "stato": "ispezionato",
+   "viste_al_secondo_max": 12.0,
+   "primo": 24.09,
+   "ultimo": 538.63
+  },
+  {
+   "id": 4,
+   "classe": "car",
+   "centro": [
+    7.619,
+    -13.7,
+    0.878
+   ],
+   "dimensioni": [
+    3.885,
+    1.807,
+    1.323
+   ],
+   "viste": 590,
+   "punti": 12923,
+   "punteggio": 0.956,
+   "stato": "ispezionato",
+   "viste_al_secondo_max": 15.5,
+   "primo": 63.23,
+   "ultimo": 531.9
+  },
+  {
+   "id": 5,
+   "classe": "car",
+   "centro": [
+    4.997,
+    -3.478,
+    1.047
+   ],
+   "dimensioni": [
+    1.916,
+    1.882,
+    0.594
+   ],
+   "viste": 30,
+   "punti": 1418,
+   "punteggio": 0.804,
+   "stato": "ispezionato",
+   "viste_al_secondo_max": 5.0,
+   "primo": 370.13,
+   "ultimo": 381.84
+  }
+ ],
+ "ispezioni": [
+  {
+   "id": 3,
+   "stato": "inizio",
+   "tempo": 62.304
+  },
+  {
+   "id": 3,
+   "stato": "fine",
+   "tempo": 141.74
+  },
+  {
+   "id": 2,
+   "stato": "inizio",
+   "tempo": 141.74
+  },
+  {
+   "id": 2,
+   "stato": "fine",
+   "tempo": 172.964
+  },
+  {
+   "id": 1,
+   "stato": "inizio",
+   "tempo": 172.964
+  },
+  {
+   "id": 1,
+   "stato": "fine",
+   "tempo": 263.772
+  },
+  {
+   "id": 4,
+   "stato": "inizio",
+   "tempo": 263.772
+  },
+  {
+   "id": 4,
+   "stato": "fine",
+   "tempo": 321.284
+  },
+  {
+   "id": 5,
+   "stato": "inizio",
+   "tempo": 383.604
+  },
+  {
+   "id": 5,
+   "stato": "fine",
+   "tempo": 438.812
+  }
+ ]
+}

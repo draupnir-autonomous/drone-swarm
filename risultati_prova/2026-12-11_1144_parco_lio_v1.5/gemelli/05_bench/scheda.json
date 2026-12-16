@@ -1,0 +1,38 @@
+{
+ "id": 5,
+ "classe": "bench",
+ "centro": [
+  -4.161,
+  -0.098,
+  0.417
+ ],
+ "lunghezza_m": 1.901,
+ "larghezza_m": 0.518,
+ "altezza_m": 0.841,
+ "orientamento_gradi": 90.2,
+ "punti": 65406,
+ "voxel_m": 0.005,
+ "punti_colorati": 1.0,
+ "vertici": 147462,
+ "triangoli": 11438,
+ "triangoli_con_foto": 11049,
+ "area_m2": 4.249,
+ "area_con_foto_m2": 4.116,
+ "impronta_mediana_mm": 5.57,
+ "foto_usate": 38,
+ "texture": 1,
+ "triangoli_dettaglio": 288840,
+ "suolo_tolto": true,
+ "stato_in_volo": "confermato",
+ "viste_in_volo": 29,
+ "fedelta": {
+  "modello": "panchina_ovest",
+  "distanza_mediana_cm": 1.48,
+  "distanza_p90_cm": 2.5,
+  "distanza_p95_cm": 2.86,
+  "vertici_entro_1cm": 0.242,
+  "vertici_entro_2cm": 0.768,
+  "forma_vera_coperta_entro_2cm": 0.685,
+  "forma_vera_coperta_entro_5cm": 0.994
+ }
+}

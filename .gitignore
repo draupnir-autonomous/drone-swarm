@@ -31,6 +31,10 @@ __pycache__/
 !/risultati_prova/**/*.csv
 # la nuvola del visore 3D (postproduzione.py) e' a blocchi base64 .txt da ~10 MB: dati, non riassunti
 /risultati_prova/**/visore/punti_*.txt
+# dati grezzi delle run (grezzi/: con FOTO_TUTTE=1 anche pose.json fino a 13 MB) e pose delle foto della mappa 3D
+# (pose_fotogrammi.json): dati, non riassunti (16 dicembre 2026; quelle gia' in git restano)
+/risultati_prova/**/grezzi/
+/risultati_prova/**/pose_fotogrammi.json
 *.ulg
 *.mp4
 *.bag
@@ -48,3 +52,9 @@ patches/px4/backup/
 # (i modelli addestrati addestramento/modelli/*.pt invece si tengono: pochi MB, ore di addestramento)
 addestramento/build/
 addestramento/dati/
+
+# --- reti del riconoscimento degli oggetti: in git solo quella del drone (modelli_oggetti/yolo11n.onnx, 10 MB: la
+# Jetson non sa esportarla); le varianti delle prove, i pesi di partenza e la cache TensorRT si rifanno
+# (tools/esporta_yolo.sh) ---
+/modelli_oggetti/*
+!/modelli_oggetti/yolo11n.onnx

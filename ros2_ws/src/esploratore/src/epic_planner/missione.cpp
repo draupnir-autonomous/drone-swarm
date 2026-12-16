@@ -38,6 +38,7 @@ void FastExplorationFSM::initMissione() {
   nh.param("esplorazione/tempo_max", tempo_max_esplorazione_, 0.0);
   nh.param("missione/tempo_max_rientro", tempo_max_rientro_, 120.0);
   nh.param("missione/conferma_fine", conferma_fine_, 3.0);
+  nh.param("missione/cartella_diagnosi", cartella_diagnosi_, std::string("/tmp"));
   nh.param("missione/percorso_mappa", percorso_mappa_,
            std::string("/tmp/c2x_explored_map_drone") + std::to_string(drone_id_) + ".pcd");
 
@@ -63,6 +64,20 @@ void FastExplorationFSM::initMissione() {
         transitState(ATTERRATO, "flight_terminated", true);
       });
   pronto_pub_ = n->create_publisher<c2x_msgs::msg::ExplorationReady>("exploration_ready", latched);
+  // ISPEZIONE DEGLI OGGETTI (14 dicembre 2026, ispezione.h): gli oggetti confermati arrivano da
+  // rileva_oggetti.py su <ns>/oggetti; inizio, fine e salti dei giri vanno su <ns>/ispezioni
+  ispezioni_pub_ = n->create_publisher<std_msgs::msg::String>("ispezioni", rclcpp::QoS(20).reliable());
+  expl_manager_->ispezione_.annuncia = [this](const std::string &s) {
+    std_msgs::msg::String msg;
+    msg.data = s;
+    ispezioni_pub_->publish(msg);
+    ROS_WARN("[ispezione] oggetto %s", s.c_str());
+  };
+  oggetti_sub_ = n->create_subscription<std_msgs::msg::String>(
+      "oggetti", rclcpp::QoS(10).reliable(), [this](std_msgs::msg::String::ConstSharedPtr msg) {
+        ros_compat::BloccoNodo blocco;
+        expl_manager_->ispezione_.aggiorna(msg->data);
+      });
   salva_mappa_srv_ = n->create_service<std_srvs::srv::Trigger>(
       "sdf_map/save_map", std::bind(&FastExplorationFSM::salvaMappa, this, _1, _2));
 }
@@ -91,11 +106,11 @@ void FastExplorationFSM::controllaFine() {
            (ros::Time::now() - t_via_).toSec());
   // Diagnostica: le frontiere rimaste e perche' sono fuori dal giro (scripts di analisi).
   expl_manager_->frontier_manager_ptr_->scriviAmmassi(
-      "/tmp/esploratore_ammassi_drone" + std::to_string(drone_id_) + ".csv");
+      cartella_diagnosi_ + "/esploratore_ammassi_drone" + std::to_string(drone_id_) + ".csv");
   expl_manager_->frontier_manager_ptr_->scriviZoneFoto(
-      "/tmp/esploratore_zone_foto_drone" + std::to_string(drone_id_) + ".csv");
+      cartella_diagnosi_ + "/esploratore_zone_foto_drone" + std::to_string(drone_id_) + ".csv");
   expl_manager_->frontier_manager_ptr_->scriviCelleFoto(
-      "/tmp/esploratore_celle_foto_drone" + std::to_string(drone_id_) + ".csv");
+      cartella_diagnosi_ + "/esploratore_celle_foto_drone" + std::to_string(drone_id_) + ".csv");
   ROS_WARN("[esploratore] Drone %d %s", drone_id_,
            expl_manager_->frontier_manager_ptr_->statoFoto().c_str());
   t_rientro_ = ros::Time::now();

@@ -205,6 +205,9 @@ bool FastPlannerManager::planExploreTraj(const vector<Eigen::Vector3f> &path,
                                          bool is_static) {
 
   ros::Time start = ros::Time::now();
+  // giro d'ispezione: alla fine si guarda il centro dell'oggetto (ispezione.h)
+  if (guarda_attivo_ && !path.empty())
+    local_data_.end_yaw_ = std::atan2(guarda_punto_.y() - path.back().y(), guarda_punto_.x() - path.back().x());
 
   vector<Eigen::Vector3d> path_shorten;
   bool use_shorten_path = false;
@@ -280,23 +283,35 @@ bool FastPlannerManager::planExploreTraj(const vector<Eigen::Vector3f> &path,
           z -= 0.1;
         z = std::max(z, bassa);
       }
+      // giro d'ispezione: le tappe restano alla loro quota (sopra la cima dell'oggetto, fino a
+      // ispezione/rialzo sopra la quota di volo: la decide pianoIspezione)
+      if (guarda_attivo_) z = std::max(path_shorten[k].z(), z);
       path_shorten[k].z() = z;
       terreno_min = std::min(terreno_min, path_shorten[k].z());
       terreno_max = std::max(terreno_max, path_shorten[k].z());
     } else {
-      path_shorten[k].z() = std::min(std::max(path_shorten[k].z(), quota_min), quota_max);
+      // giro d'ispezione: tetto della fascia alzato di ispezione/rialzo (cima degli oggetti)
+      path_shorten[k].z() = std::min(std::max(path_shorten[k].z(), quota_min),
+                                     guarda_attivo_ ? quota_max + rialzo_ispezione_ : quota_max);
     }
   }
   const double fascia_min = suolo ? terreno_min - 0.3 : quota_min;
-  const double fascia_max = suolo ? terreno_max + 0.3 : quota_max;
+  double fascia_max = suolo ? terreno_max + 0.3 : quota_max;
+  if (guarda_attivo_ && !suolo)
+    for (size_t k = 1; k < path_shorten.size(); ++k) fascia_max = std::max(fascia_max, path_shorten[k].z() + 0.3);
 
-  if (use_shorten_path) {
+  // PRUA LIBERA (12 dicembre 2026, FastExplorationManager::yawMeta): meta di frontiera senza
+  // imbardata imposta (NaN) -> alla fine si guarda dove si va, come nei tratti accorciati; se
+  // l'ultimo tratto e' verticale o nullo, si tiene l'imbardata attuale.
+  const bool prua_libera = std::isnan(local_data_.end_yaw_);
+  if ((use_shorten_path || prua_libera) && !guarda_attivo_) {
     Eigen::Vector3f fwd_dir = path[end_idx] - path[end_idx - 1];
     if (fwd_dir.x() * fwd_dir.x() + fwd_dir.y() * fwd_dir.y() >
         fwd_dir.z() * fwd_dir.z()) {
       local_data_.end_yaw_ = atan2(fwd_dir.y(), fwd_dir.x());
     }
   }
+  if (std::isnan(local_data_.end_yaw_)) local_data_.end_yaw_ = local_data_.curr_yaw_;
   // 从小到大
   Eigen::Vector3f min_bd, max_bd;
   for (int i = 0; i < 3; i++) {
@@ -459,7 +474,18 @@ bool FastPlannerManager::planExploreTraj(const vector<Eigen::Vector3f> &path,
     gcopter_viz_->visualizePolytope(hPolys, true);
   } else {
     // vel_finale_: arrivo in moto sui punti di vista della webcam (vedi planner_manager.h)
-    const Eigen::Vector3d v_fine = use_shorten_path ? Eigen::Vector3d::Zero() : vel_finale_;
+    Eigen::Vector3d v_fine = use_shorten_path ? Eigen::Vector3d::Zero() : vel_finale_;
+    // VOLO CONTINUO (12 dicembre 2026): un tratto accorciato (percorso oltre max_traj_len_) finiva
+    // FERMO nel suo ultimo punto, e ogni meta pure: con mete ogni ~2.7 m e 2 m/s2 la velocita' media in
+    // moto non poteva superare ~1.2 m/s (misurata 1.22-1.37 a VEL_MAX 2). Con volo_continuo/tratto > 0
+    // il tratto accorciato finisce a quella velocita' lungo il percorso (la ripianificazione arriva
+    // prima della fine); le mete li fissa vel_finale_ (fsm_utils.cpp, volo_continuo/frontiera).
+    if (use_shorten_path && gcopter_config_->vel_tratto > 0.0 && path_shorten.size() >= 2) {
+      Eigen::Vector3d dir = path_shorten.back() - path_shorten[path_shorten.size() - 2];
+      dir.z() = 0.0;
+      if (dir.norm() > 0.1)
+        v_fine = std::min(gcopter_config_->vel_tratto, 0.9 * gcopter_config_->maxVelMag) * dir.normalized();
+    }
     finState << path_shorten.back(), v_fine,
         Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero();
     gcopter_viz_->visualizePolytope(hPolys);
@@ -498,6 +524,7 @@ bool FastPlannerManager::planExploreTraj(const vector<Eigen::Vector3f> &path,
   // missione su quattro il drone e' andato di lato all'indietro contro un muro (urto, FAST-LIO perso).
   auto local_data_backup = local_data_;
   double vel_max = gcopter_config_->maxVelMag;
+  if (guarda_attivo_) vel_max = std::min(vel_max, vel_ispezione_);
   int rifatte_velocita = 0;
   double v_rifatta = 0.0;
   while (true) {
@@ -631,7 +658,7 @@ bool FastPlannerManager::planExploreTraj(const vector<Eigen::Vector3f> &path,
     }
     const double cieco = angoloCieco();
     if (cieco <= gcopter_config_->cieco_angolo_max ||
-        vel_max <= gcopter_config_->cieco_vel_ridotta + 1e-6) {
+        vel_max <= gcopter_config_->cieco_vel_ridotta + 1e-6 || guarda_attivo_) {
       if (vel_max < gcopter_config_->maxVelMag - 1e-6)
         ROS_INFO("[cieco] traiettoria rallentata a %.2f m/s (velocita' a %.0f gradi dalla prua)",
                  vel_max, cieco);
@@ -714,6 +741,8 @@ bool FastPlannerManager::YawTrajOpt(double &start_yaw, double &end_yaw,
                         .head<2>()
                         .norm();
   const bool breve = lunghezza_xy < gcopter_config_->breve_lunghezza;
+  int k_foto = dev_foto_k_;    // foto in volo: deviazione del campione prima (isteresi)
+  bool primo_foto = true;
   for (double t = yaw_dur; t < local_data_.duration_ + yaw_dur; t += yaw_dur) {
     if (t > local_data_.duration_) {
       double delta = local_data_.end_yaw_ - look_fwd_wp.back();
@@ -733,25 +762,43 @@ bool FastPlannerManager::YawTrajOpt(double &start_yaw, double &end_yaw,
       look_fwd_wp.push_back(look_fwd_wp.back() + std::max(-passo, std::min(passo, delta)));
     } else {
       double yaw = atan2(dir.y(), dir.x());
+      // giro d'ispezione: la prua guarda il centro dell'oggetto (ispezione.h)
+      if (guarda_attivo_) yaw = atan2(guarda_punto_.y() - p_c.y(), guarda_punto_.x() - p_c.x());
       // Porting ROS2 (3 dicembre 2026): FOTO IN VOLO. In cubicle_office i 3/4 del tempo di
       // missione andavano dietro a mete per la webcam (314 s contro 97 di frontiere, guadagno
       // mediano 10 campioni): nei trasferimenti la prua si gira fino a foto_in_volo gradi dal moto
       // (il lidar inclinato tollera 75 gradi, vedi cieco) verso le zone non fotografate, se cosi'
       // la webcam ne inquadra almeno 2 campioni in piu'.
-      if (punteggio_foto_ && gcopter_config_->foto_in_volo > 0.0) {
+      if (!guarda_attivo_ && punteggio_foto_ && gcopter_config_->foto_in_volo > 0.0) {
         const double dev = gcopter_config_->foto_in_volo * M_PI / 180.0;
         const Eigen::Vector3f qui = p_c.cast<float>();
-        int base = punteggio_foto_(qui, (float)yaw), migliore = base + 1;
-        double scelta = yaw;
-        for (int k : {-1, 1, -2, 2, -3, 3}) {
-          const double y = yaw + dev * k / 3.0;
-          const int n = punteggio_foto_(qui, (float)y);
-          if (n > migliore) {
-            migliore = n;
-            scelta = y;
+        // ISTERESI (12 dicembre 2026): la deviazione si sceglieva da capo a ogni campione (0.3 s) e
+        // saltava da un lato all'altro (62% del volo a oltre 0.3 rad/s d'imbardata, 27-36 giri in
+        // 340 s). Con foto_in_volo/margine > 0 la deviazione del campione prima (al primo, quella
+        // del piano precedente) resta finche' inquadra piu' di margine campioni oltre la prua
+        // dritta, e un'altra la sostituisce solo con margine campioni in piu'.
+        const int margine = gcopter_config_->foto_in_volo_margine;
+        const int base = punteggio_foto_(qui, (float)yaw);
+        int k_scelto = 0, migliore = base + 1;
+        if (margine > 0 && k_foto != 0) {
+          const int n = punteggio_foto_(qui, (float)(yaw + dev * k_foto / 3.0));
+          if (n > base + margine) {
+            k_scelto = k_foto;
+            migliore = n + margine;
           }
         }
-        yaw = scelta;
+        for (int k : {-1, 1, -2, 2, -3, 3}) {
+          if (k == k_scelto) continue;
+          const int n = punteggio_foto_(qui, (float)(yaw + dev * k / 3.0));
+          if (n > migliore) {
+            migliore = n;
+            k_scelto = k;
+          }
+        }
+        k_foto = k_scelto;
+        if (primo_foto) dev_foto_k_ = k_scelto;
+        primo_foto = false;
+        yaw += dev * k_scelto / 3.0;
       }
       double delta_yaw = yaw - look_fwd_wp.back();
       delta_yaw = versoGiro(delta_yaw);
@@ -759,41 +806,73 @@ bool FastPlannerManager::YawTrajOpt(double &start_yaw, double &end_yaw,
     }
   }
 
+  // ARRIVO SENZA STRISCIARE (12 dicembre 2026). La rotazione verso l'imbardata finale cominciava
+  // quando il tempo rimasto bastava appena a farla, col drone ancora in moto: sulle mete della
+  // webcam (prua verso la zona, spesso di traverso all'arrivo) la velocita' finiva a 80-140 gradi
+  // dalla prua, il controllo cieco dimezzava la traiettoria fino a cieco/vel_ridotta e, a ogni
+  // ripianificazione (0.7 s), di nuovo: 3-5 s quasi fermi a ogni meta (cubicle_office, run
+  // 2026-12-12_1939_s1: 98 rallentamenti, 18% del volo fra 0.15 e 0.5 m/s). Con cieco/cono > 0,
+  // nella rotazione verso la finale, dove la traiettoria va oltre cieco/vel_min, l'imbardata resta
+  // entro cono gradi dalla velocita', e la rotazione che manca si fa all'arrivo, da fermi: la
+  // traiettoria d'imbardata puo' durare piu' di quella di posizione (traj_server tiene la posizione
+  // finale e continua a girare). In viaggio (prua avanti, foto in volo) il cono e' cieco/cono_viaggio
+  // (0 = nessuno): con 60 gradi anche li' la webcam fotografava meno in volo, piu' mete foto e strada
+  // 462-537 m contro 390-472 (run 2026-12-12_2005-2025, 5 contro 4).
+  const double D = local_data_.duration_;
+  const double cono = guarda_attivo_ ? 0.0 : gcopter_config_->cieco_cono * M_PI / 180.0;
+  const double cono_viaggio = guarda_attivo_ ? 0.0 : gcopter_config_->cieco_cono_viaggio * M_PI / 180.0;
+  auto nelCono = [&](double y, double t, double prima, double cono) {
+    if (cono <= 0.0 || t >= D) return y;
+    const Eigen::Vector3d v = local_data_.minco_traj_.getVel(t);
+    if (v.head<2>().norm() <= gcopter_config_->cieco_vel_min) return y;
+    const double dir = atan2(v.y(), v.x());
+    double s = y - dir, p = prima - dir;
+    angleLimite(s);
+    angleLimite(p);
+    if (std::fabs(s) <= cono) return y;
+    // dal cono si esce dal lato verso cui si gira; da fuori si rientra dal bordo piu' vicino
+    if (std::fabs(p) <= cono) return dir + (versoGiro(y - prima) >= 0.0 ? cono : -cono);
+    return dir + (p >= 0.0 ? cono : -cono);
+  };
   vector<double> wp;
   double delta_yaw_max = gcopter_config_->yaw_max_vel * yaw_dur;
   std::random_device rd;
   std::mt19937 gen(rd()); // 使用Mersenne Twister作为随机数引擎
 
   std::normal_distribution<double> dist(0, 2e-3);
-  bool turn2end = false;
-
-  for (int i = 0; i < look_fwd_wp.size(); i++) {
-    if (i == 0) {
-      wp.push_back(look_fwd_wp[i]);
-      continue;
-    }
+  // un passo di yaw_dur verso "verso", al massimo yaw_max_vel
+  auto passo = [&](double verso) {
+    double delta_yaw = versoGiro(verso - wp.back());
+    delta_yaw = std::max(-delta_yaw_max, std::min(delta_yaw_max, delta_yaw));
+    wp.push_back(wp.back() + delta_yaw);
+  };
+  // look_fwd_wp[i] vale a i * yaw_dur; gli ultimi due (l'ultimo campione entro D e la finale) non
+  // sono punti di passaggio: l'ultimo pezzo va dall'ultimo punto alla fine
+  const int K = (int)look_fwd_wp.size() - 2;
+  wp.push_back(look_fwd_wp[0]);
+  for (int i = 1; i < K; i++) {
     double last_yaw = wp.back();
     double diff2end_yaw = local_data_.end_yaw_ - last_yaw;
     angleLimite(diff2end_yaw);
     double time2end_yaw = abs(diff2end_yaw) / gcopter_config_->yaw_max_vel;
-    double time_last = local_data_.duration_ - i * yaw_dur;
-    double next_yaw;
+    double time_last = D - i * yaw_dur;
     if (time_last <= time2end_yaw)
-      next_yaw = local_data_.end_yaw_ + dist(gen);
+      passo(nelCono(local_data_.end_yaw_ + dist(gen), i * yaw_dur, last_yaw, cono));
     else
-      next_yaw = look_fwd_wp[i] + dist(gen);
-
-    double delta_yaw = next_yaw - last_yaw;
-    delta_yaw = versoGiro(delta_yaw);
-    if (delta_yaw < 0 && delta_yaw < -delta_yaw_max) {
-      delta_yaw = -delta_yaw_max;
-    } else if (delta_yaw > 0 && delta_yaw > delta_yaw_max) {
-      delta_yaw = delta_yaw_max;
-    }
-    wp.push_back(wp.back() + delta_yaw);
+      passo(nelCono(look_fwd_wp[i] + dist(gen), i * yaw_dur, last_yaw, cono_viaggio));
   }
-  double delta2end = local_data_.end_yaw_ - wp.back();
-  delta2end = versoGiro(delta2end);
+  // La rotazione che resta deve stare nell'ultimo pezzo a yaw_max_vel: altrimenti altri passi, dopo
+  // D da fermi. Prima l'ultimo pezzo arrivava comunque alla finale entro D, a qualunque velocita'.
+  double t_ult = (wp.size() - 1) * yaw_dur;
+  double delta2end = versoGiro(local_data_.end_yaw_ - wp.back());
+  while (std::fabs(delta2end) > gcopter_config_->yaw_max_vel * std::max(D - t_ult, yaw_dur) + 1e-3 &&
+         wp.size() < 400) {
+    passo(nelCono(local_data_.end_yaw_, t_ult + yaw_dur, wp.back(), cono));
+    t_ult += yaw_dur;
+    delta2end = versoGiro(local_data_.end_yaw_ - wp.back());
+  }
+  const double durata_yaw =
+      std::max(D, t_ult + std::max(yaw_dur, std::fabs(delta2end) / gcopter_config_->yaw_max_vel));
   local_data_.end_yaw_ = wp.back() + delta2end;
   {
     const double netto = local_data_.end_yaw_ - wp.front();
@@ -811,26 +890,26 @@ bool FastPlannerManager::YawTrajOpt(double &start_yaw, double &end_yaw,
     cout << "setup_yaw failed!" << endl;
     return false;
   }
-  int pieceNUM = wp.size() - 2;
-  if (pieceNUM <= 1) {
+  // punti di passaggio wp[1..M] ogni yaw_dur, ultimo pezzo fino a durata_yaw
+  const int M = (int)wp.size() - 1;
+  int pieceNUM = M + 1;
+  if (M == 0) {
     opt_times_Yaw.resize(2);
-    opt_times_Yaw[0] = local_data_.duration_ / 2.0;
-    opt_times_Yaw[1] = local_data_.duration_ / 2.0;
+    opt_times_Yaw[0] = durata_yaw / 2.0;
+    opt_times_Yaw[1] = durata_yaw / 2.0;
     wpsYaw.resize(3, 1);
-    wpsYaw(0, 0) = (wp[0] + wp[1]) / 2.0;
+    wpsYaw(0, 0) = (wp[0] + yaw_ep) / 2.0;
     wpsYaw(1, 0) = 0.0;
     wpsYaw(2, 0) = 0.0;
     pieceNUM = 2;
   } else {
-    // 干掉最后一个值
-    opt_times_Yaw.resize(wp.size() - 2);
-    for (int i = 0; i < wp.size() - 3; i++) {
+    opt_times_Yaw.resize(pieceNUM);
+    for (int i = 0; i < M; i++) {
       opt_times_Yaw[i] = yaw_dur;
     }
-    opt_times_Yaw[wp.size() - 3] =
-        local_data_.duration_ - (wp.size() - 3) * yaw_dur;
-    wpsYaw.resize(3, wp.size() - 3);
-    for (int i = 1; i < wp.size() - 2; i++) {
+    opt_times_Yaw[M] = durata_yaw - M * yaw_dur;
+    wpsYaw.resize(3, M);
+    for (int i = 1; i <= M; i++) {
       wpsYaw(0, i - 1) = wp[i];
       wpsYaw(1, i - 1) = 0.0;
       wpsYaw(2, i - 1) = 0.0;

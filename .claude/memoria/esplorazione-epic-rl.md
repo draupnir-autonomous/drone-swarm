@@ -337,6 +337,24 @@ vista della webcam (vedi 9 DIC SERA), foto 96-99% invece di 99.9%.
   l'ora d'arrivo): chi usa l'ultima posa la vede vecchia di 20-120 ms. Per le foto era 100 ms fissi
   (corretto, vedi [[postproduzione-mappe]]); pianificatore e ponti usano l'ultima posa (20 cm a 2 m/s
   nel caso peggiore): da tenere presente per piani falliti e oscillazioni.
+- 12 dic, NAVIGAZIONE PROFESSIONALE (richiesta dell'utente: meno tempo e strada, niente ritorni sui
+  propri passi; "non fermarti finche' non e' professionale"). Misure (scripts/pagella.py, inversioni.py):
+  cubicle_office col codice di prima 294-389 s, 365-466 m, 26-36 inversioni di rotta a missione (una ogni
+  12 s, 55-138 m di strada ripercorsa), 34-50 giri d'imbardata; il 59% del tempo va alle mete foto; ~140
+  cambi di meta a missione, il 22-32% e' la stessa meta spostata di 0.5-1.5 m (punti di vista ricampionati,
+  impegno che li riconosceva solo entro 0.5 m). estimiateVdirCost di EPIC non era mai usata: il giro non
+  teneva conto del moto. Varianti (fast_exploration_manager.cpp, tutte da parametro): penalita' d'inversione
+  (inversione.peso 2, acc 2: tempo di frenare e ripartire), impegno.tolleranza 1.5 (stesso tipo), prua
+  libera per le mete di frontiera (prua.frontiera_libera), fine del giro verso casa (giro.verso_casa),
+  giro per zone (giro.zona_lato/zona_peso). Prima batteria (2 run l'una): la migliore C = inversione 2 +
+  tolleranza 1.5 (337 s, 409 m, 26.5 inversioni, 67 m ripercorsi contro 365 s, 454 m, 34, 116 m di A);
+  verso_casa e prua libera PEGGIO (prua libera: piu' giri d'imbardata, 41-44, perche' segue le curve del
+  percorso). Rumore: +-35 s e +-40 m a run, con 2 run solo differenze oltre ~50 s contano.
+  MISSIONI IN PARALLELO (stesso giorno, richiesta dell'utente): SLOT=k (vedi CLAUDE.md), lanciatore
+  scripts/serie_parallele.sh; trappole trovate: socket di PX4 per numero d'istanza (/tmp/px4-sock-<i>:
+  "PX4 server already running"), MAV_SYS_ID dall'istanza (il ponte dei comandi indirizza il drone d al
+  sistema d: con l'istanza 10 armo e decollo ignorati, prontezza scaduta), pkill globali in cleanup e
+  stop_exploration_stack. 3 posti a RTF 1.0, carico 2.8, 15 GB di RAM.
 - CADUTA NEL PARCO (run 2006), causa trovata l'11 dic dalla sessione "Indaga la caduta": la mappa del
   terreno di EPIC (suoloCella) prendeva per suolo il fondo del tubo sopraelevato dei giochi (1.62 m) ->
   quota di volo 2.92 m; il tetto del ponte (terreno + 2.0) tronca la posizione ma lascia passare
@@ -347,6 +365,90 @@ vista della webcam (vedi 9 DIC SERA), foto 96-99% invece di 99.9%.
   sulle scansioni della 2006: libera tubo e rami bassi dei pini, 1114 celle). Fino ad allora il parco si
   vola con VOLO_SUOLO=0 e VEL_MAX <= 1.5 (run 2026-12-11_1144: 373 s, 0 urti). "crash rilevati" di
   run.txt non vede le cadute: usare riassunto_missioni.py.
+
+- 14 dic (richieste dell'utente: "diminuisci i metri percorsi"; nuova funzione: riconoscere gli
+  oggetti della missione, girarci intorno e farne un gemello digitale ad alta fedelta'):
+  * DIFETTO TROVATO: next_goal_node_ (nodo della meta) non prendeva mai imbardata/tipo del punto di vista
+    (restavano 0): il passaggio in volo sulle mete foto (vel_passaggio) non e' MAI scattato e il controllo
+    "meta raggiunta" confrontava la prua con l'est. Corretto (copiaMeta, meta.copia, di serie true).
+  * cieco.cono 60 solo all'ARRIVO (rotazione finale da fermi, traiettoria d'imbardata piu' lunga di
+    quella di posizione): -6% di tempo (322 contro 343 s), metri uguali (423 contro 424). Il cono anche
+    in VIAGGIO peggiora: la webcam fotografa meno in volo, +68 m (cieco.cono_viaggio, di serie 0).
+  * Metri fermi a ~420-450 m in cubicle_office con isteresi della prua foto, inversione 4, min_copertura 8:
+    la copertura colorata della mappa finale cresce fino alla fine (scripts/copertura_nel_tempo.py:
+    l'80% solo dopo 220-240 m su ~400), quindi niente coda da tagliare; ~100 m a missione buttati in
+    inversioni, 3/4 subito dopo un cambio di meta (meta sparita). Prova in corso: giro.continuita.
+  * GCOPTER non passa per i punti intermedi del percorso (li usa per i corridoi): un controllo "tappa
+    raggiunta entro 0.6 m" fallisce (giro d'ispezione avanti e indietro 150 s). Usare l'avanzamento in
+    angolo/progresso, non la distanza da punti intermedi.
+  * Con PIANIFICATORE=epic run_multi mette VOLO_SUOLO=1.3 di serie: nel parco va passato VOLO_SUOLO=0.
+  * OGGETTI (run_multi): scripts/rileva_oggetti.py (rilevatore "verita" in simulazione: oggetti veri del
+    mondo proiettati nella webcam; "yolo" per il drone vero, serve il permesso di scaricare ultralytics e
+    i pesi) + localizzazione coi punti lidar nel riquadro (oggetti.py; a terra, parco 1144: 12/12 oggetti,
+    centro a 1-8 cm) + giro d'ispezione nel pianificatore (include/epic_planner/ispezione.h) +
+    scripts/gemello_digitale.py (nuvola levigata, Poisson, texture a mediana di 4 foto con atlante a celle:
+    UVAtlas di Open3D va in segmentation fault sulle superfici grandi e rifiuta i vertici a farfalla;
+    errore contro la forma vera ~1 cm mediano, p95 2.2-2.9 cm). Prima prova in volo (parco): 2 giri su 4
+    completati, gli altri bloccati dal controllo a distanza (corretto, patch_ispezione2). Seconda prova
+    (parco 1309, VOLO_SUOLO=0): 4 giri su 4 (18-70 s), gemelli a 0.7-1.2 cm di errore mediano.
+  * MEMORIA CONDIVISA DDS: col modo parallelo /dev/shm non si puliva (pf_clean_shm saltato nei posti):
+    16 GB dopo un pomeriggio, swap piena, droni contro le pareti (5 cadute su 29 missioni contro 0 su 12
+    al mattino). Ora `fastdds shm clean` (solo zombie) nel cleanup dei posti e nel preflight. Le
+    batterie del 14 dic dopo le 12 sono CONTAMINATE da questo (cadute, missioni da 700 s): non usarle.
+  * Strato foto spento (foto.attiva=false): 286-314 m e 156-182 s contro ~430 m e ~330 s, mappa colorata
+    al 94% contro 99.5% (cubicle_office, run 1410/1414, gia' con la memoria piena): le mete foto costano
+    ~1/3 della strada e meta' del tempo. Leva vera per i metri: soglia delle zone (foto.min_celle).
+  * Rete ad attenzione (PPO 300 iterazioni da imitazione.pt, esportata in esploratore/modelli/
+    politica_mete.bin; la vecchia in addestramento/modelli/dic02/): nell'ambiente 0.966 del tempo
+    dell'ATSP, strada uguale; in Gazebo 343 s/454 m contro 336/464 (3 run, rumore +-50 m): nessun guadagno.
+  * WEBCAM DRITTA A 30 FPS (sera del 14 dic, l'utente: la TOALLIN 2K e' montata IN ORIZZONTALE, usare
+    risoluzione massima e tutti i 30 fps, anche gli infrarossi): modello x500_mid360 a 2560x1440, 84.1
+    gradi, 30 Hz (RTF resta 1.00 con un drone). Cubicle run 1800: 254 s, 405 m, 98% (girata: 255 s, 378 m,
+    99.2%). A 30 fps la coda "foto in attesa della posa" con un posto solo riportava lo sfasamento di 100 ms:
+    ora e' una coda (registra_mappa.py). YOLO riesportato 384x640 (il vecchio verticale in
+    modelli_oggetti/yolo11n_verticale_640x384.onnx); 16 ms a fotogramma sulla CPU del PC.
+  * L'utente (14 dic sera): il gemello NON va fatto in volo: "salvare tutto il necessario e farlo al
+    momento dell'atterraggio". Quindi in volo solo giro + foto fitte, poi subito di nuovo la mappa.
+  * Ispezione a DUE ANELLI (basso per i fianchi, alto per il tetto; ispezione.anelli 2): nel parco
+    (VOLO_SUOLO=0) il pavimento della fascia e' 1.0 m (QUOTA_MINIMA): anello basso a 1.05 m.
+  * Drone vero: scripts/cattura_webcam.py (ffmpeg, MJPEG passato senza decodifica) perche' cam2image/OpenCV
+    sceglie YUYV prima di MJPEG; infrarossi (CAMERA_IR_DEV) e cattura NON provati su webcam vera. Nei
+    commenti XML (model.sdf) mai scrivere "--": il modello non si legge piu'.
+  * Parco 1814 (due anelli) contro 1720 (uno): gemelli con errore di FORMA uguale (~0.3 cm mediano, ~1 cm
+    p95 dopo l'allineamento rigido), copertura della superficie visibile +5-7 punti sulle auto (parte bassa
+    +9-11), 3-6 volte le foto. Per giudicare i gemelli NON usare l'errore assoluto di scheda.json: contiene
+    la deriva di FAST-LIO (1.6-2.9 cm); script di misura nel resoconto
+    risultati_prova/2026-12-14_webcam_30fps/LEGGIMI.txt. Webcam dritta: mappa del parco 76% contro 84%,
+    tutto sopra i 3.5 m (vede fino a 18 gradi sopra l'orizzonte).
+  * YOLO ha preso un cespuglio per un'auto (19 viste in 130 s) e il drone l'ha girato 47 s; con 10 viste in
+    2 s passava ancora (5 viste/s su ~21): ora 40% delle foto elaborate in 2 s e auto alte almeno 1 m (15 dic:
+    il cespuglio resta "visto"). Il rilevatore elaborava ~9 foto/s (una per posa arrivata): ora ~21.
+  * 15 dic: il DISEGNO fuori schermo di Open3D (Filament) altera i colori (texture 120 -> 83, colori per
+    vertice 120 -> 197; la mappatura tonale non conta): anteprime e video dei gemelli erano piu' scuri del
+    vero, le immagini di nuvole e mappe slavate. Per i gemelli scripts/disegno_esatto.py (raggi + texture);
+    per nuvole/mappe c'e' un'attivita' separata proposta all'utente.
+  * 15 dic: togli_suolo del gemello a volte cancellava i 40 cm piu' bassi di un'auto (RANSAC casuale trovava
+    un "piano" fra gomme e fondo al secondo giro): seme fisso e piani successivi orizzontali entro 25 cm dal
+    primo. Se un gemello esce piu' basso del vero o senza ruote, guardare li'.
+  * Pose delle foto raffinate sul gemello (Zhou-Koltun, Open3D color_map, scripts/raffina_pose_foto.py):
+    sull'idrante nessun guadagno di fotoconsistenza (le pose simulate sono gia' a 0.3 gradi) e correzioni
+    assurde su alcune foto (p95 1 m): non usarle senza filtri.
+  * Cambio d'anello dell'ispezione: verticale -> traiettorie nulle; diagonale su un passo -> "current
+    position not in corridor" e giro scaduto; ora spirale su tre passi (provata senza simulazione).
+  * 15 dic pomeriggio (l'utente: YOLO a risoluzione piu' alta, non scartare foto ne' punti, drone che raccoglie
+    e PC che produce, texture della mappa al 99% e dei gemelli "al 100 dove possibile"):
+    - YOLO 736x1280 di serie (portata_yolo.py: idrante riconosciuto al 100% fra 5 e 15 m contro 38-62% a
+      384x640; a 1440x2560 le auto vicine si perdono). Proposta drone-PC in PIANO_DRONE_PC.md (da decidere
+      con l'utente: SSD Jetson, rete al campo, Tailscale sulla Jetson).
+    - Texture della mappa (stesso volo 1144, solo post-produzione): 76 -> 94.4% dell'area, 83.5 -> 96.2%
+      dentro la zona, con tutte le foto, foto di ripiego (16 m, 85 gradi) e atlante a celle quando UVAtlas
+      fallisce (falliva su 3 riquadri su 4). Resta: sotto delle chiome e parti alte (la webcam vede al
+      massimo 18 gradi sopra l'orizzonte; nel parco il tetto di volo era 2.0 m: MAX_FLIGHT_Z in run_multi);
+      macchie di cielo sulle viste di ripiego.
+    - Gemelli: 12 viste per pixel e 1 mm di serie (puntini chiari spariti, errore su foto mai usate
+      -4/-5%); il millimetro da solo aggiunge poco: limita l'allineamento foto-superficie. Cottura per foto
+      (ogni foto decodificata una volta): 3.5x piu' veloce, a blocchi per la memoria.
+    - colora_gpu.py (venv drone_rl, PyTorch CUDA): 54 M punti x 8097 foto in 7 min.
 
 PX4 CHE NON PARTE DOPO UN AGGIORNAMENTO (10 dic, pc-frasco): "l'istanza PX4 0 non e' partita entro
 120s" e in px4_0.log Gazebo che non apre il contesto grafico ("Invalid parentWindowHandle") = driver

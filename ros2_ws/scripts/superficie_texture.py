@@ -30,7 +30,7 @@ import open3d as o3d
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ricostruisci_mappa import maschera_eliche, pose_allo_scatto  # noqa: E402
+from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -125,6 +125,37 @@ def riquadri(cen, area, area_max):
     return fatti
 
 
+def atlante_celle(T_n, lato, margine=1.5):
+    """UV (n, 3, 2) in [0, 1] senza UVAtlas: due triangoli per cella quadrata (meta' sopra e meta'
+    sotto la diagonale), celle uguali che riempiono la texture. UVAtlas di Open3D va in crash
+    (segmentation fault) sulla superficie di un'auto e rifiuta i vertici a farfalla; qui niente da
+    rifiutare, al prezzo di una cucitura per triangolo (la copre allarga()). cuoci() ricava il punto
+    3D di ogni pixel dalle baricentriche, quindi va bene qualunque disposizione. None se le celle
+    verrebbero sotto i 6 pixel."""
+    celle = (T_n + 1) // 2
+    per_riga = int(np.ceil(np.sqrt(celle)))
+    lato_cella = lato / per_riga
+    if lato_cella < 6:
+        return None
+    i = np.arange(T_n)
+    c, meta = i // 2, i % 2
+    x0 = (c % per_riga) * lato_cella
+    y0 = (c // per_riga) * lato_cella
+    m, l = margine, lato_cella
+    uv = np.zeros((T_n, 3, 2))
+    sopra = meta == 0
+    # sopra la diagonale: angolo retto in alto a sinistra
+    uv[sopra, 0] = np.c_[x0[sopra] + m, y0[sopra] + m]
+    uv[sopra, 1] = np.c_[x0[sopra] + l - 2.5 * m, y0[sopra] + m]
+    uv[sopra, 2] = np.c_[x0[sopra] + m, y0[sopra] + l - 2.5 * m]
+    # sotto: angolo retto in basso a destra
+    sotto = ~sopra
+    uv[sotto, 0] = np.c_[x0[sotto] + l - m, y0[sotto] + l - m]
+    uv[sotto, 1] = np.c_[x0[sotto] + 2.5 * m, y0[sotto] + l - m]
+    uv[sotto, 2] = np.c_[x0[sotto] + l - m, y0[sotto] + 2.5 * m]
+    return uv / lato
+
+
 def atlante(V, T, lato):
     """UV per angolo di triangolo (N, 3, 2) in [0, 1] con UVAtlas, o None se fallisce."""
     usati, inv = np.unique(T, return_inverse=True)
@@ -139,12 +170,17 @@ def atlante(V, T, lato):
     return m.triangle.texture_uvs.numpy().astype(np.float64)
 
 
+# Foto decodificate tenute in memoria. In byte (14 dicembre 2026; prima float32 e 7 foto): 11 MB l'una a
+# 2560x1440 invece di 44, e con le foto fitte delle ispezioni ogni foto si decodificava di nuovo a ogni blocco
+# di righe della texture.
+CACHE_FOTO = 40
+
+
 def leggi_foto(grezzi, f, cache):
     if f['file'] not in cache:
-        if len(cache) > 6:
+        if len(cache) >= CACHE_FOTO:
             cache.pop(next(iter(cache)))
-        cache[f['file']] = np.asarray(Image.open(os.path.join(grezzi, 'fotogrammi', f['file'])).convert('RGB'),
-                                      np.float32)
+        cache[f['file']] = np.asarray(Image.open(os.path.join(grezzi, 'fotogrammi', f['file'])).convert('RGB'))
     return cache[f['file']]
 
 
@@ -154,9 +190,10 @@ def campiona(img, u, v):
     u = np.clip(u, 0, w - 1.001)
     v = np.clip(v, 0, h - 1.001)
     x0, y0 = u.astype(np.int64), v.astype(np.int64)
-    ax, ay = (u - x0)[:, None], (v - y0)[:, None]
-    return ((img[y0, x0] * (1 - ax) + img[y0, x0 + 1] * ax) * (1 - ay)
-            + (img[y0 + 1, x0] * (1 - ax) + img[y0 + 1, x0 + 1] * ax) * ay)
+    ax, ay = (u - x0)[:, None].astype(np.float32), (v - y0)[:, None].astype(np.float32)
+    p = lambda yy, xx: img[yy, xx].astype(np.float32)  # noqa: E731   (foto in byte, vedi leggi_foto)
+    return ((p(y0, x0) * (1 - ax) + p(y0, x0 + 1) * ax) * (1 - ay)
+            + (p(y0 + 1, x0) * (1 - ax) + p(y0 + 1, x0 + 1) * ax) * ay)
 
 
 def proietta(f, p):
@@ -272,15 +309,25 @@ def main():
     ap.add_argument('--lato', type=int, default=8192, help='lato di ogni texture (pixel)')
     ap.add_argument('--max_dist', type=float, default=8.0, help='oltre questa distanza una foto non conta (m)')
     ap.add_argument('--angolo_max', type=float, default=75.0, help='angolo massimo fra vista e normale (gradi)')
+    ap.add_argument('--uvatlas', action='store_true',
+                    help='prova UVAtlas di Open3D (atlante piu\' fitto) prima delle celle: a volte va in crash')
+    ap.add_argument('--max_dist_ripiego', type=float, default=16.0,
+                    help='per i triangoli senza foto entro --max_dist: foto fino a tanto (m)')
+    ap.add_argument('--angolo_ripiego', type=float, default=85.0, help='... e fino a quest\'angolo (gradi)')
+    ap.add_argument('--dirada_ispezione', type=int, default=1,
+                    help='delle foto d\'ispezione degli oggetti (30 al secondo) una ogni N (1 = tutte)')
     a = ap.parse_args()
     run = a.run.rstrip('/')
     grezzi = os.path.join(run, 'grezzi')
     uscita = os.path.join(run, 'postproduzione', 'superficie_texture')
     os.makedirs(uscita, exist_ok=True)
+    for vecchia in os.listdir(uscita):           # texture di una ricostruzione precedente (con piu' riquadri)
+        if vecchia.startswith('texture_') and vecchia.endswith('.jpg'):
+            os.remove(os.path.join(uscita, vecchia))
     t0 = time.time()
     dati = json.load(open(os.path.join(grezzi, 'fotogrammi', 'pose.json')))
     tele = dati.get('telecamera', {})
-    info, _ = pose_allo_scatto(dati['fotogrammi'], dati.get('telecamera'))
+    info, _ = pose_allo_scatto(dirada_ispezione(dati['fotogrammi'], a.dirada_ispezione), dati.get('telecamera'))
     mesh = carica_superficie(run)
     V = np.asarray(mesh.vertices)
     T = np.asarray(mesh.triangles).astype(np.int64)
@@ -289,6 +336,17 @@ def main():
     scena = o3d.t.geometry.RaycastingScene()
     scena.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
     k1, k2, s1 = migliori_foto(V, T, info, tele, grezzi, a.max_dist, np.cos(np.radians(a.angolo_max)), scena)
+    # RIPIEGO (15 dicembre 2026, l'utente: texture sul 99% della mappa): i triangoli senza una foto entro max_dist
+    # e angolo_max provano foto piu' lontane e piu' di sbieco (meglio una texture meno fine che il grigio)
+    senza = np.nonzero(k1 < 0)[0]
+    if len(senza) and (a.max_dist_ripiego > a.max_dist or a.angolo_ripiego > a.angolo_max):
+        r1, r2, rs = migliori_foto(V, T[senza], info, tele, grezzi, a.max_dist_ripiego,
+                                   np.cos(np.radians(a.angolo_ripiego)), scena)
+        k1[senza], k2[senza], s1[senza] = r1, r2, rs
+        P0 = V[T[senza]]
+        a0 = 0.5 * np.linalg.norm(np.cross(P0[:, 1] - P0[:, 0], P0[:, 2] - P0[:, 0]), axis=1)
+        print(f'[texture] ripiego (fino a {a.max_dist_ripiego:.0f} m e {a.angolo_ripiego:.0f} gradi): '
+              f'{int((r1 >= 0).sum())}/{len(senza)} triangoli in piu\' ({a0[r1 >= 0].sum():.0f} m2)', flush=True)
     foto = np.nonzero(k1 >= 0)[0]
     P = V[T]
     area = 0.5 * np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1)
@@ -309,10 +367,18 @@ def main():
     gruppi, senza = [], [np.setdiff1d(np.arange(len(T)), foto)]
     for i, g in enumerate(gruppi_idx):
         tri = foto[g]
-        uv = atlante(V, T[tri], a.lato)
+        # di serie l'atlante a celle: UVAtlas di Open3D su alcune superfici non da' un errore ma chiude il processo
+        # (segmentation fault: parco 1345 col tetto a 5 m, texture ferma al primo riquadro di 4)
+        uv = atlante(V, T[tri], a.lato) if a.uvatlas else None
         if uv is None:
-            senza.append(tri)
-            continue
+            # UVAtlas rifiuta le superfici non-varieta' (15 dicembre 2026, parco 1144 con le foto di ripiego: 3
+            # riquadri su 4, 1700 m2 rimasti grigi): l'atlante a celle dei gemelli non fallisce mai
+            uv = atlante_celle(len(tri), a.lato)
+            if uv is None:
+                senza.append(tri)
+                continue
+            if a.uvatlas:
+                print(f'[texture] riquadro {i + 1}: atlante a celle', flush=True)
         tex, pieno = cuoci(V, T[tri], uv, k1[tri], k2[tri], colori_v, info, grezzi, a.lato, eliche)
         tex = allarga(tex, pieno)
         Image.fromarray(tex).save(os.path.join(uscita, f'texture_{len(gruppi)}.jpg'), quality=90)

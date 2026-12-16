@@ -1,0 +1,10 @@
+# GENERATO DA scripts/prepara_mondo.py per il mondo "parco" (/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/parco.sdf).
+# Zona da esplorare in coordinate mondo (m, terreno a quota 0).
+/**:
+  ros__parameters:
+    zona.min_x: -15.50
+    zona.min_y: -15.50
+    zona.min_z: -0.50
+    zona.max_x: 15.50
+    zona.max_y: 15.50
+    zona.max_z: 5.20

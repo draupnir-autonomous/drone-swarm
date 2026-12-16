@@ -1,0 +1,36 @@
+{
+ "foto": {
+  "volo": 5053,
+  "pc": 5078,
+  "comuni": 5028,
+  "solo_volo": 25,
+  "solo_pc": 50,
+  "posizione_cm_mediana": 0.11,
+  "posizione_cm_p95": 0.72,
+  "posizione_cm_max": 61.73,
+  "rotazione_gradi_mediana": 0.023,
+  "rotazione_gradi_p95": 0.248,
+  "rotazione_gradi_max": 4.441,
+  "jpeg_identici": "200/200",
+  "foto_ispezione": {
+   "volo": 0,
+   "pc": 0
+  }
+ },
+ "scansioni": {
+  "scansioni": {
+   "volo": 1684,
+   "pc": 1682
+  },
+  "punti": {
+   "volo": 20452471,
+   "pc": 20428212
+  },
+  "sensore_cm": {
+   "comuni": 337,
+   "mediana": 0.08,
+   "p95": 0.23,
+   "max": 0.51
+  }
+ }
+}

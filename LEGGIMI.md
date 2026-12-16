@@ -111,15 +111,20 @@ webcam sta subito sotto (0.16, 0, −0.05, altezza stimata). Modello e `scripts/
 (che legge entrambe le pose dal modello) vanno aggiornati quando il supporto a 45° è montato.
 Sul drone vero lo dicono `LIDAR_POS` (di serie `0.16,0,0.02`, in piano) e `LIDAR_ROT` (oggi
 `0,0,0`: il Mid-360S è ancora in piano; col supporto `0,45,0`), e `CAMERA_POS` (`0.16,0,-0.05`).
-**Webcam** (10 dicembre 2026): nel modello è la TOALLIN 2K "Hello-Pro F" che monterà l'utente,
-92° in diagonale = 84.1° × 53.8° in 16:9, **montata girata di 90°** (in verticale: 53.8° in
-orizzontale, 84.1° in verticale, immagine 1440×2560). Dritta copriva meno e ci metteva di più
-(cime dei muri e pavimento negli angoli stretti senza foto: `risultati_prova/2026-12-10_webcam_toallin/`);
-in verticale torna come la webcam di prima (run 1823: 310 s, 99.6% di vertici colorati). Sul drone
-vero: `CAMERA_RUOTA=90` (o -90: pavimento in basso nei fotogrammi salvati) `CAMERA_HFOV=53.8
-CAMERA_LARGHEZZA=1280 CAMERA_ALTEZZA=720` (formato 16:9 chiesto alla webcam, altrimenti la webcam
-ritaglia e il campo cambia; in USB 2.0 il 720p non compresso va a ~10 Hz: `CAMERA_HZ`), e
-`CAMERA_DEV` sul flusso a colori (la TOALLIN ha anche quello a infrarossi di Windows Hello).
+**Webcam** (14 dicembre 2026): la TOALLIN 2K "Hello-Pro F" del drone vero, **montata dritta** (in
+orizzontale) come sul drone: 2560×1440 a 30 fps, 92° in diagonale = 84.1° × 53.8°. Dal 10 al 14
+dicembre il modello la teneva girata di 90° (dritta copriva meno: `risultati_prova/2026-12-10_webcam_toallin/`;
+lo strato foto del pianificatore ora chiede da solo i punti di vista che servono; cubicle_office, run
+1800: 254 s, 405 m, 98% fotografato, RTF 1.00 con 30 fps a piena risoluzione). Tutti i 30 fps servono:
+il riconoscimento degli oggetti guarda il fotogramma più recente, la mappa sceglie il fotogramma più
+nitido di ogni gruppo e durante le ispezioni salva una foto ogni ~10 cm (`registra_mappa.py`). Sul drone
+vero `scripts/cattura_webcam.py` (di serie in `run_reale_exploration.sh`, `CAMERA_CATTURA=ffmpeg`) chiede
+alla webcam l'MJPEG 2560×1440 a 30 fps e lo passa senza decodificarlo: cam2image (OpenCV) sceglierebbe il
+formato non compresso, che in USB 2.0 a piena risoluzione fa pochi fotogrammi al secondo. La telecamera a
+infrarossi di Windows Hello (un altro `/dev/videoN`, monocromatica, illuminatore spento su Linux) si
+registra con `CAMERA_IR_DEV` e serve al gemello dove le foto a colori sono buie: **non provata sulla webcam
+vera**, formati da leggere prima con `v4l2-ctl --list-devices` e `v4l2-ctl -d /dev/videoN
+--list-formats-ext`, prova a terra `scripts/cattura_webcam.py --prova 60`.
 
 Il primo argomento è il mondo (nome di uno dei mondi del progetto o di PX4, oppure il percorso di
 un `.sdf`), il secondo il numero di droni. `ODOM_SOURCE=lio` accende da solo `PX4_GPS_DENIED=1`:
@@ -144,6 +149,7 @@ Opzioni del dicembre 2026 (esplorazione EPIC, solo simulazione):
 | `POSTPRODUZIONE=0` | di serie la run archivia anche i dati grezzi in `risultati_prova/<run>/grezzi` (fuori da git, ~1 GB in cubicle_office): fotogrammi chiave della webcam con pose e intrinseci, nuvola completa del lidar a 2 cm (`punti.npz`) e scansioni una per una (`scansioni.npz`, `SCANSIONI=1` di serie sul PC). Con 0 solo le mappe finite, come prima |
 | `RAFFINA=1` | SPERIMENTALE, con `SCANSIONI=1`: chiusura d'anello dopo il volo (`raffina_mappa.py --gdl 4`) e mappa colorata rifatta dai dati corretti; in archivio `mappa_realistica.ply` e' quella raffinata, `mappa_realistica_volo.ply` quella del volo. Aiuta quando il volo ha derivato (vertici oltre 5 cm dal 2.2 allo 0.1%, run 2026-12-10_1106), ma puo' peggiorare una mappa gia' buona (1.1 -> 7.0%, run 1122): confrontare le due. +5-7 minuti a missione |
 | `SCANSIONI=1` | salva le scansioni per il raffinamento della mappa 3D (`scripts/raffina_mappa.py`) |
+| `OGGETTI="auto,idrante"` | oggetti da ispezionare (nomi inglesi dei rilevatori o sinonimi italiani, `scripts/oggetti.py`): il drone li riconosce in volo, ci gira intorno e a fine run ne fa i gemelli digitali (vedi sotto). `RILEVATORE=verita` (di serie, solo simulazione) o `yolo` (`MODELLO_OGGETTI` = pesi) |
 
 Configurazione migliore su cubicle_office al 9 dicembre sera (4 missioni: 286-334 s, 99.8-100%
 delle superfici fotografabili colorate, stima di FAST-LIO in volo a 0.4-0.6 cm in quota e 4-8 cm in
@@ -182,6 +188,13 @@ parco ha texture). Ogni foto ha la posa del drone al suo scatto (`registra_mappa
 0.02`, 11 dicembre 2026; prima aveva quella di 100 ms prima e i colori si sbavavano in rotazione: le run
 vecchie le riallineano da sole ricostruzione e post-produzione). Controllo contro la verita' di
 Gazebo: `scripts/ritardo_foto.py <run>` (vedi `risultati_prova/2026-12-11_sfasamento_foto/LEGGIMI.txt`).
+**Missioni in parallelo** (12 dicembre 2026): `scripts/serie_parallele.sh <posti> <missioni per posto>
+<mondo> VAR=...` avvia piu' serie contemporanee, ciascuna in un "posto" isolato (`SLOT=k`: dominio ROS 2,
+partizione Gazebo, porte di PX4 e dell'agente XRCE, cartelle e archivio `_s<k>` suoi) e in un'unita'
+systemd `voli-posto<k>`; con `VARIANTE_<k>="VAR=valore"` ogni posto prova una variante diversa. Sul PC
+3 posti girano a RTF 1.0 (~5 GB di RAM l'uno). Stato: `systemctl --user list-units 'voli-posto*'`.
+Pagella della navigazione: `scripts/pagella.py <run>...` (tempo, strada, rientro, inversioni di rotta,
+giri d'imbardata, soste, velocita' in moto, foto, urti; `scripts/inversioni.py` per le inversioni).
 **Superficie con texture dalle foto** (11 dicembre 2026): `python3 scripts/superficie_texture.py
 ../risultati_prova/<run>` scrive in `<run>/postproduzione/superficie_texture/` la superficie del lidar
 con texture fotografiche a ~4 mm per pixel (`superficie.obj` + `.mtl` + `texture_<i>.jpg`, per
@@ -200,6 +213,57 @@ e `nuvola_precisa.py ... --min_conteggio 1`: in cubicle_office 54 milioni di pun
 Misure di FAST-LIO: `scripts/valuta_lio.py <run>` (errore 3D della stima registrata con `BAG_LIO=1`
 contro la verita'), `scripts/rigiochi_paralleli.sh <run> 'nome|parametri' ...` (varianti di FAST-LIO
 sulla stessa bag, in parallelo, deterministiche; si possono lanciare anche con una missione in corso).
+
+**Oggetti, giro d'ispezione e gemello digitale** (14 dicembre 2026). Con `OGGETTI` la missione
+(1) riconosce gli oggetti delle classi richieste: `scripts/rileva_oggetti.py` prende il fotogramma più
+recente della webcam fino a 30 volte al secondo, il rilevatore da' i riquadri (in simulazione `verita`: gli
+oggetti veri del mondo proiettati nella webcam, quando se ne vede abbastanza senza ostacoli; `onnx`: la rete
+del drone vero, YOLO11n in ONNX, ~16 ms a fotogramma sulla CPU del PC, TensorRT sulla Jetson), i punti del
+lidar dentro il riquadro li portano nello spazio (suolo e sfondo tolti); un oggetto si conferma se è
+riconosciuto in almeno il 40% delle foto degli ultimi 2 s e, per le auto, è alto almeno 1 m (un cespuglio
+preso per un'auto veniva girato per 50 s); durante il giro d'ispezione si verifica da vicino (sotto il 30% di
+foto che lo riconoscono è "falso" e il drone lascia il giro) e dopo
+5 viste da posizioni diverse l'oggetto e' confermato (`scripts/oggetti.py`; prova a terra sui dati di
+una run: `scripts/prova_oggetti.py <run> --classi "auto,idrante"`, nel parco 12 oggetti su 12, centro a
+1-8 cm); (2) appena un oggetto e' confermato il pianificatore lascia l'esplorazione e ci gira intorno
+(`esploratore/include/epic_planner/ispezione.h`: cerchi a 1.5 m dal suo ingombro, una tappa ogni 1.2 m,
+due anelli, uno basso per i fianchi fino a terra e uno alto per il tetto, prua sempre verso l'oggetto,
+1 m/s, salvando TUTTI i fotogrammi a 30 fps, parametri `ispezione.*` di esploratore.yaml), poi torna
+subito a esplorare: il gemello
+si costruisce dopo l'atterraggio con tutto ciò che è stato salvato; (3) a fine run
+`scripts/gemello_digitale.py <run>` ricostruisce
+ogni oggetto ispezionato dai dati grezzi in `<run>/gemelli/<id>_<classe>/`: `nuvola.ply` (punti del lidar
+di tutte le scansioni, levigati, colorati dalle foto), `superficie_dettaglio.ply` (superficie fine),
+`superficie.obj` con texture dalle foto (mediana delle 4 foto migliori per triangolo, ~2 mm per pixel),
+`anteprima.jpg` e `scheda.json` (lunghezza, larghezza, altezza, foto usate e, in simulazione, l'errore
+contro la forma vera del modello; per giudicare un gemello conta la FORMA, `forma_mediana_cm` e
+`visibile_coperta_entro_2cm`: errore dopo l'allineamento rigido al modello vero, ~0.3 cm mediano e ~1 cm al
+95%, e copertura della superficie che il drone può vedere; l'errore assoluto contiene anche la deriva di
+FAST-LIO, 2-3 cm), e `scripts/video_gemello.py` il video di un giro
+attorno (`giro.mp4`). La rete del drone vero: `tools/esporta_yolo.sh` (YOLO11n, ingresso 384×640) e
+onnxruntime (`tools/setup_macchina.sh`).
+
+**Le due mappe finali** (15 dicembre 2026): `scripts/mappe_finali.py <run>` fa, dopo il volo, la nuvola di
+punti colorata dalle foto (con PyTorch e CUDA, `PYTHON_GPU`, tutti i punti di tutte le scansioni e tutte le foto
+sulla GPU: `postproduzione/nuvola_tutti_i_punti.ply`, 54 milioni di punti e 8097 foto in 7 minuti; senza GPU
+`nuvola_completa.ply`, i punti a 2 cm, più il visore nel browser), la superficie con texture (`postproduzione/superficie_texture/superficie.obj`), le immagini
+delle due mappe dall'alto e da due angoli col disegno esatto (`postproduzione/mappe/`), la copertura contro
+il mondo vero (superficie della zona visibile da posizioni di volo raggiungibili: quanta ricostruita entro
+10 cm e quanta fotografata, suolo e resto a parte) e i tempi (`postproduzione/riepilogo.json`). Delle foto
+d'ispezione le usa tutte (`--dirada_ispezione N` per provare con meno). Per non scartare niente in volo:
+`FOTO_TUTTE=1` (tutti i 30 fotogrammi al secondo per tutta la missione, ~15 mila foto) e `SCANSIONI_VOXEL=0`
+(tutti i punti grezzi di ogni scansione). `MAX_FLIGHT_Z` alza il tetto di volo (di serie 2.0 m), per
+fotografare chiome e pareti alte.
+
+**Il drone raccoglie, il PC produce** (15 dicembre 2026, fase 1 di `PIANO_DRONE_PC.md`): con `BAG_COMPLETO=1`
+la missione registra in `<run>/volo/` (rosbag2 MCAP a pezzi da 1 GB, non in git, ~10-15 MB/s) i dati grezzi che
+registrerebbe il drone vero: la nuvola del lidar, l'IMU, le foto JPEG della webcam (in simulazione le comprime
+`scripts/comprimi_camera.py` come la TOALLIN, e registratore e riconoscimento usano quelle), le ispezioni e
+`volo.yaml` (come è stato fatto il volo). `scripts/dal_volo.sh <run>` rifà tutto sul PC partendo solo da lì:
+rigioca la registrazione nella stessa catena di bordo (`esplorazione.launch.py parte:=rigioco` e
+`registra_mappa.py --senza_ponte`, in un dominio ROS a parte), poi fa le due mappe e i gemelli, in `<run>_pc`
+(`--solo_rigioco`, `--solo_post`, `--velocita`; `FASTLIO_PARAMETRI` per provare altre impostazioni della stima).
+`scripts/confronta_voli.py <run> <run>_pc` confronta foto (anche byte per byte), pose, scansioni, mappe e gemelli.
 
 Ogni run si archivia da sola in `risultati_prova/<data>_<ora>_<mondo>_...` (in git solo i
 riassunti testuali). Le run lunghe vanno staccate con `setsid nohup`; prima di un `git pull`

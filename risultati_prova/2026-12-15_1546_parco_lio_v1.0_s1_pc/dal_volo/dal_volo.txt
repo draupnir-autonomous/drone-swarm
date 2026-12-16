@@ -1,0 +1,11 @@
+dal_volo.sh 2026-12-15 15:56:59: /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1 -> /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1_pc
+velocita' del rigioco 1.0, dominio ROS 90, FAST-LIO: come in volo
+    5078 foto, scansioni: 234M
+rigioco fatto in 189 s
+    mappe: 199 s
+    gemelli: 1 s
+dal volo ai risultati in 200 s: /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1_pc
+    superficie: 54 s
+    mappe: 549 s
+    gemelli: 0 s
+dal volo ai risultati in 603 s: /home/piero/Documents/Drone_AI_30-11-2026/risultati_prova/2026-12-15_1546_parco_lio_v1.0_s1_pc

@@ -1,0 +1,224 @@
+{
+ "classi": [
+  "car",
+  "fire hydrant"
+ ],
+ "rilevatore": "onnx",
+ "rilevazioni": 463,
+ "localizzate": 376,
+ "secondi_di_calcolo": 49.5,
+ "oggetti": [
+  {
+   "id": 1,
+   "classe": "car",
+   "centro": [
+    -0.669,
+    -11.294,
+    0.876
+   ],
+   "dimensioni": [
+    3.89,
+    1.915,
+    1.316
+   ],
+   "viste": 133,
+   "punti": 14704,
+   "punteggio": 0.944,
+   "stato": "ispezionato",
+   "primo": 18.8,
+   "ultimo": 525.4
+  },
+  {
+   "id": 2,
+   "classe": "fire hydrant",
+   "centro": [
+    -5.008,
+    -8.054,
+    0.493
+   ],
+   "dimensioni": [
+    0.347,
+    0.625,
+    0.743
+   ],
+   "viste": 68,
+   "punti": 663,
+   "punteggio": 0.94,
+   "stato": "ispezionato",
+   "primo": 19.4,
+   "ultimo": 529.4
+  },
+  {
+   "id": 3,
+   "classe": "car",
+   "centro": [
+    -8.909,
+    -11.258,
+    1.221
+   ],
+   "dimensioni": [
+    4.806,
+    2.261,
+    1.804
+   ],
+   "viste": 57,
+   "punti": 20685,
+   "punteggio": 0.786,
+   "stato": "ispezionato",
+   "primo": 25.8,
+   "ultimo": 531.8
+  },
+  {
+   "id": 4,
+   "classe": "car",
+   "centro": [
+    7.623,
+    -13.788,
+    0.881
+   ],
+   "dimensioni": [
+    3.893,
+    1.905,
+    1.295
+   ],
+   "viste": 97,
+   "punti": 13086,
+   "punteggio": 0.943,
+   "stato": "ispezionato",
+   "primo": 44.8,
+   "ultimo": 514.8
+  },
+  {
+   "id": 5,
+   "classe": "car",
+   "centro": [
+    -7.351,
+    -11.263,
+    1.145
+   ],
+   "dimensioni": [
+    1.75,
+    2.263,
+    1.661
+   ],
+   "viste": 13,
+   "punti": 7345,
+   "punteggio": 0.744,
+   "stato": "ispezionato",
+   "primo": 50.4,
+   "ultimo": 524.4
+  },
+  {
+   "id": 6,
+   "classe": "car",
+   "centro": [
+    -11.018,
+    1.813,
+    1.766
+   ],
+   "dimensioni": [
+    0.967,
+    1.681,
+    0.564
+   ],
+   "viste": 1,
+   "punti": 62,
+   "punteggio": 0.36,
+   "stato": "visto",
+   "primo": 413.4,
+   "ultimo": 413.4
+  },
+  {
+   "id": 7,
+   "classe": "car",
+   "centro": [
+    4.994,
+    -3.269,
+    0.949
+   ],
+   "dimensioni": [
+    1.875,
+    1.56,
+    0.55
+   ],
+   "viste": 6,
+   "punti": 633,
+   "punteggio": 0.706,
+   "stato": "confermato",
+   "primo": 514.4,
+   "ultimo": 519.8
+  },
+  {
+   "id": 8,
+   "classe": "fire hydrant",
+   "centro": [
+    2.008,
+    1.6,
+    0.284
+   ],
+   "dimensioni": [
+    0.251,
+    0.341,
+    0.34
+   ],
+   "viste": 1,
+   "punti": 61,
+   "punteggio": 0.384,
+   "stato": "visto",
+   "primo": 520.4,
+   "ultimo": 520.4
+  }
+ ],
+ "ispezioni": [
+  {
+   "id": 2,
+   "stato": "inizio",
+   "tempo": 44.852
+  },
+  {
+   "id": 2,
+   "stato": "fine",
+   "tempo": 69.06
+  },
+  {
+   "id": 1,
+   "stato": "inizio",
+   "tempo": 69.06
+  },
+  {
+   "id": 1,
+   "stato": "fine",
+   "tempo": 101.476
+  },
+  {
+   "id": 4,
+   "stato": "inizio",
+   "tempo": 101.476
+  },
+  {
+   "id": 4,
+   "stato": "fine",
+   "tempo": 139.044
+  },
+  {
+   "id": 3,
+   "stato": "inizio",
+   "tempo": 142.968
+  },
+  {
+   "id": 3,
+   "stato": "fine",
+   "tempo": 186.304
+  },
+  {
+   "id": 5,
+   "stato": "inizio",
+   "tempo": 186.304
+  },
+  {
+   "id": 5,
+   "stato": "fine",
+   "tempo": 217.744
+  }
+ ]
+}

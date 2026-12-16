@@ -24,7 +24,11 @@ if [ $# -lt 2 ]; then
   exit 1
 fi
 N="$1"; MONDO="$2"; shift 2
-SERIE_DIR="${SERIE_DIR:-/tmp/serie_missioni}"
+# posto (SLOT=k fra le variabili, missioni in parallelo): cartelle sue
+SLOT=""
+for a in "$@"; do case "$a" in SLOT=*) SLOT="${a#SLOT=}" ;; esac; done
+TMPD="/tmp${SLOT:+/c2x_run_multi_s$SLOT}"
+SERIE_DIR="${SERIE_DIR:-/tmp/serie_missioni${SLOT:+_s$SLOT}}"
 mkdir -p "$SERIE_DIR"
 
 # PATH di sistema, senza /opt/ros davanti; le variabili grafiche servono a Gazebo.
@@ -34,7 +38,7 @@ AMBIENTE=(HOME="$HOME" USER="$USER" LANG="${LANG:-C.UTF-8}"
           PF_MIN_RAM_GB="${PF_MIN_RAM_GB:-3}" MOSTRA_MAPPA=0)
 
 for i in $(seq 1 "$N"); do
-  rm -f /tmp/esploratore_zone_foto_drone1.csv /tmp/esploratore_ammassi_drone1.csv
+  rm -f "$TMPD/esploratore_zone_foto_drone1.csv" "$TMPD/esploratore_ammassi_drone1.csv"
   LOG="$SERIE_DIR/missione_$i.log"
   echo "[$(date +%H:%M:%S)] missione $i/$N su $MONDO: $*"
   # "N" alla domanda della GUI di Gazebo; exec: $! e' il processo di run_multi_exploration.sh
@@ -56,14 +60,15 @@ for i in $(seq 1 "$N"); do
   wait "$PID" 2>/dev/null
   RUN=$(grep -ao "Run archiviata in [^ ]*" "$LOG" | tail -1 | sed 's/Run archiviata in //')
   if [ -n "$RUN" ] && [ -d "$RUN" ]; then
-    cp /tmp/esploratore_zone_foto_drone1.csv "$RUN/rel_zone_foto_1.csv" 2>/dev/null
-    cp /tmp/esploratore_ammassi_drone1.csv "$RUN/rel_ammassi_1.csv" 2>/dev/null
-    cp /tmp/esploratore_celle_foto_drone1.csv "$RUN/rel_celle_foto_1.csv" 2>/dev/null
+    cp "$TMPD/esploratore_zone_foto_drone1.csv" "$RUN/rel_zone_foto_1.csv" 2>/dev/null
+    cp "$TMPD/esploratore_ammassi_drone1.csv" "$RUN/rel_ammassi_1.csv" 2>/dev/null
+    cp "$TMPD/esploratore_celle_foto_drone1.csv" "$RUN/rel_celle_foto_1.csv" 2>/dev/null
     # COPIA_DATI_MAPPA=1: punti, scansioni, foto e pose della mappa 3D (per raffina_mappa.py e
     # mappa_texture.py) fuori dall'archivio, che in git tiene solo i riassunti: 0.2-1 GB a run
-    if [ "${COPIA_DATI_MAPPA:-0}" = 1 ] && [ -d /tmp/c2x_run_multi/mappa_realistica_drone1 ]; then
+    MAPPA_RUN="/tmp/c2x_run_multi${SLOT:+_s$SLOT}/mappa_realistica_drone1"
+    if [ "${COPIA_DATI_MAPPA:-0}" = 1 ] && [ -d "$MAPPA_RUN" ]; then
       DATI="$(dirname "$WS")/addestramento/dati/mappe/$(basename "$RUN")"
-      mkdir -p "$(dirname "$DATI")" && cp -r /tmp/c2x_run_multi/mappa_realistica_drone1 "$DATI"
+      mkdir -p "$(dirname "$DATI")" && cp -r "$MAPPA_RUN" "$DATI"
     fi
     echo "[$(date +%H:%M:%S)] missione $i/$N: Run archiviata in $RUN"
   else

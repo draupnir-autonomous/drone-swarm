@@ -270,7 +270,7 @@ def controlli(d, a, out):
         # Webcam per la mappa 3D colorata (FOTO=1).
         hz = C.misura_webcam(d, a.camera)
         if hz is None:
-            problemi.append(f'webcam: nessuno pubblica {a.camera} (cam2image: registro camera.log; '
+            problemi.append(f'webcam: nessuno pubblica {a.camera} (cattura_webcam.py o cam2image: registro camera.log; '
                             'FOTO=0 per volare con la mappa 3D grigia)')
         else:
             out(f'webcam {a.camera}: {hz:.1f} fotogrammi/s')

@@ -64,6 +64,29 @@ WS_SETUP=$WS_DIR/install/setup.bash
 PX4_DIR=$PROJECT_DIR/PX4-Autopilot
 PX4_BUILD=$PX4_DIR/build/px4_sitl_default
 LOG_DIR=/tmp/c2x_run_multi
+# MISSIONI IN PARALLELO (12 dicembre 2026, richiesta dell'utente: la macchina ha 32 thread). SLOT=1..9
+# da' alla run un "posto" isolato dagli altri: dominio ROS 2 (40+SLOT), partizione di Gazebo, porta
+# dell'agente XRCE (8888+10*SLOT) e porte MAVLink di PX4 (+20*SLOT, px4-rc.mavlink), cartelle di lavoro
+# (/tmp/c2x_run_multi_s<SLOT>, anche per LKH e la diagnostica di EPIC: C2X_TMP) e istanze PX4
+# (rootfs/posto<SLOT>); l'archivio prende _s<SLOT>; la pulizia tocca solo i processi della run
+# (C2X_RUN_ID nell'ambiente). Senza SLOT tutto come prima. Lanciatore: scripts/serie_parallele.sh.
+SLOT="${SLOT:-}"
+PX4_ROOTFS="$PX4_BUILD/rootfs"
+PX4_ISTANZA_BASE=0
+if [ -n "$SLOT" ]; then
+  export ROS_DOMAIN_ID=$((40 + SLOT))
+  export GZ_PARTITION="c2x_posto$SLOT"
+  export PX4_UXRCE_DDS_PORT=$((8888 + 10 * SLOT))
+  # PX4 tiene un socket per numero d'istanza (/tmp/px4-sock-<i>): istanze 10*SLOT+i, con modello
+  # Gazebo e spazio dei nomi DDS della loro istanza locale i (PX4_GZ_SUFFISSO, PX4_UXRCE_DDS_NS)
+  PX4_ISTANZA_BASE=$((10 * SLOT))
+  LOG_DIR=/tmp/c2x_run_multi_s$SLOT
+  export C2X_TMP="$LOG_DIR"
+  PX4_ROOTFS="$PX4_BUILD/rootfs/posto$SLOT"
+  mkdir -p "$LOG_DIR" "$PX4_ROOTFS"
+fi
+export C2X_RUN_ID="run_${SLOT:-0}_$$"
+C2X_TMP_DIR="${C2X_TMP:-/tmp}"
 # Archivio automatico: a fine run tutto quello che serve a rivederla si copia in
 # risultati_prova/<data_ora>_<scenario>_<odom>_v<VEL_MAX>/, nel formato rel_*
 # delle campagne (video_replay3d.py, video_demo.py, analisi_campagna.py la leggono
@@ -186,6 +209,47 @@ fi
 # registra_mappa.py); 0.005 = praticamente i punti grezzi del lidar, per la nuvola densa e precisa
 # (raffina_mappa.py --voxel 0.005, poi nuvola_precisa.py).
 POSTPRODUZIONE="${POSTPRODUZIONE:-1}"
+# OGGETTI (14 dicembre 2026): classi degli oggetti da ispezionare, es. OGGETTI="auto,idrante" (nomi
+# inglesi dei rilevatori o sinonimi italiani, scripts/oggetti.py). Con FOTO=1 parte
+# scripts/rileva_oggetti.py (RILEVATORE: "verita", di serie, solo simulazione: gli oggetti veri del
+# mondo; "onnx": YOLO11n con onnxruntime, la rete del drone vero, modelli_oggetti/yolo11n.onnx; "yolo":
+# ultralytics, pesi in MODELLO_OGGETTI) sui fotogrammi della webcam fino a 30 al secondo; appena ne
+# conferma uno il pianificatore lascia la mappa e ci gira intorno su due anelli, basso e alto
+# (esploratore, ispezione.h), con le foto fitte (registra_mappa.py), poi riprende la mappa. Dopo
+# l'atterraggio (14 dicembre 2026, l'utente: "salvare tutto il necessario e farlo al momento
+# dell'atterraggio") la run archivia gli oggetti (rel_oggetti_1.json) e, con POSTPRODUZIONE=1, ne fa i
+# gemelli digitali (scripts/gemello_digitale.py, in <run>/gemelli/) e il video di ognuno (giro.mp4).
+OGGETTI="${OGGETTI:-}"
+RILEVATORE="${RILEVATORE:-verita}"
+# IR=1 (14 dicembre 2026): registra anche la telecamera a infrarossi del modello (camera_ir_link,
+# registra_mappa.py --ir): a ogni fotogramma chiave quello a infrarossi piu' vicino, che il gemello usa dove
+# le foto a colori sono buie. Gazebo non simula l'infrarosso (disegna la stessa scena in grigio): serve a
+# provare il percorso dei dati del drone vero, non migliora i gemelli simulati.
+IR="${IR:-0}"
+# FOTO_TUTTE=1 (15 dicembre 2026, l'utente: "non scartare nessuna foto"): registra_mappa.py salva TUTTI i
+# fotogrammi della webcam, 30 al secondo, per tutta la missione (di serie solo durante le ispezioni; fuori, uno
+# ogni 0.3 m o 10 gradi, il piu' nitido). ~15 mila foto e ~6 GB a missione nel parco: la post-produzione dura
+# di piu'.
+FOTO_TUTTE="${FOTO_TUTTE:-0}"
+# MAX_FLIGHT_Z (m, 15 dicembre 2026): tetto di volo del riferimento e dei punti di vista (di serie 2.0, il
+# valore del lancio). Nel parco con 2 m la webcam (54 gradi di campo verticale, 8.6 verso il basso) non vede
+# le chiome e le pareti fra 2 e 6 m: senza texture 236 dei 277 m2 mancanti dentro la zona (run 1144).
+MAX_FLIGHT_Z="${MAX_FLIGHT_Z:-2.0}"
+[ "$MAX_FLIGHT_Z" != "2.0" ] && export QUOTA_ZONA="$MAX_FLIGHT_Z"   # zona alta quanto il volo (prepara_mondo.py)
+# BAG_COMPLETO=1 (15 dicembre 2026, fase 1 di PIANO_DRONE_PC.md, l'utente: "il drone raccoglie i dati e il
+# computer produce tutti i risultati"): la missione registra in <run>/volo/ (rosbag2 MCAP a pezzi da 1 GB, non
+# in git) i dati grezzi che registrerebbe il drone vero: la nuvola del lidar com'e' uscita da Gazebo (prima
+# dell'adattatore: l'equivalente di /livox/lidar), l'IMU, le foto JPEG della webcam, gli infrarossi con IR=1,
+# ispezioni e oggetti, e le stime di bordo (FAST-LIO e odom_world) per il confronto. Le foto le comprime
+# scripts/comprimi_camera.py come la webcam TOALLIN, e registratore della mappa e riconoscimento degli oggetti
+# usano quelle, come sul drone. scripts/dal_volo.sh rifa' tutto sul PC partendo solo dalla registrazione.
+# Un drone solo, con MAPPA_REALISTICA=1 e FOTO=1. ~25 MB/s, una ventina di GB per una missione nel parco.
+BAG_COMPLETO="${BAG_COMPLETO:-0}"
+if [ "$BAG_COMPLETO" = "1" ] && [ "$DRONE_NUM" -gt 1 ]; then
+  echo "ATTENZIONE: BAG_COMPLETO=1 vale per un drone solo: registrazione completa spenta."
+  BAG_COMPLETO=0
+fi
+CAMERA_JPEG=/drone_1/camera/image/compressed   # foto JPEG della webcam simulata (comprimi_camera.py)
 if [ "$POSTPRODUZIONE" = "1" ] && [ "$JETSON" != "1" ]; then SCANSIONI="${SCANSIONI:-1}"; fi
 # Le attese qui sotto sono in secondi di PARETE, mentre lo stack (con TEMPO_SIM=1) e i
 # suoi tetti di tempo (fsm.max_explore_time, fase di visita) contano secondi SIMULATI: con
@@ -220,16 +284,26 @@ archivia_run() {
   [ "$ARCHIVIA" = "1" ] && [ "$ARCHIVIATA" = "0" ] || return 0
   [ -s "$LOG_DIR/exploration.log" ] || return 0
   ARCHIVIATA=1
-  local nome="${RUN_INIZIO}_${MONDO_NOME:-mondo}_${ODOM_SOURCE}_v${VEL_MAX}"
+  local nome="${RUN_INIZIO}_${MONDO_NOME:-mondo}_${ODOM_SOURCE}_v${VEL_MAX}${SLOT:+_s$SLOT}"
   [ "$DRONE_NUM" -gt 1 ] && nome="${nome}_${DRONE_NUM}droni"
   local dst="$RISULTATI_DIR/${nome}$1"
   [ -e "$dst" ] && dst="${dst}_$(date +%S)"
   mkdir -p "$dst" || { echo "    ATTENZIONE: archivio non creato in $dst"; return 1; }
   cp "$LOG_DIR/exploration.log" "$dst/rel_expl_1.log"
+  RUN_ARCHIVIO="$dst"
+  # Oggetti riconosciuti e ispezioni (OGGETTI)
+  cp "$LOG_DIR/oggetti_drone1/oggetti.json" "$dst/rel_oggetti_1.json" 2>/dev/null
+  cp "$LOG_DIR/rileva_oggetti.log" "$dst/rel_oggetti_1.log" 2>/dev/null
   # Bag di FAST-LIO (BAG_LIO=1): resta fuori dall'archivio, col nome della run
   if [ -n "$BAG_DIR" ] && [ -d "$BAG_DIR" ]; then
     local bag_finale="$(dirname "$BAG_DIR")/$(basename "$dst")"
     mv "$BAG_DIR" "$bag_finale" && echo "$bag_finale" > "$dst/rel_bag_lio.txt"
+  fi
+  # Registrazione completa del volo (BAG_COMPLETO=1): nell'archivio, in volo/, con volo.yaml (cio' che serve a
+  # dal_volo.sh per rifare tutto sul PC)
+  if [ -d "$LOG_DIR/volo" ]; then
+    mv "$LOG_DIR/volo" "$dst/volo" && cp "$LOG_DIR/volo.yaml" "$dst/volo/" 2>/dev/null
+    cp "$LOG_DIR/bag_volo.log" "$LOG_DIR/comprimi_camera.log" "$dst/volo/" 2>/dev/null
   fi
   # Il mondo come e' stato volato: descrizione (origine, partenze, zona), mondo
   # normalizzato e configurazione dello stack.
@@ -237,10 +311,10 @@ archivia_run() {
   cp "$LOG_DIR/mondo/config.yaml" "$dst/rel_config.yaml" 2>/dev/null
   cp "$LOG_DIR/mondo/$MONDO_NOME.sdf" "$dst/rel_mondo.sdf" 2>/dev/null
   # Mappa del planner (drone 1 senza suffisso, come in reliability_campaign.sh).
-  cp /tmp/c2x_explored_map_drone1.pcd "$dst/rel_map_1.pcd" 2>/dev/null
+  cp "$C2X_TMP_DIR/c2x_explored_map_drone1.pcd" "$dst/rel_map_1.pcd" 2>/dev/null
   local d i src ulg
   for d in $(seq 2 "$DRONE_NUM"); do
-    cp "/tmp/c2x_explored_map_drone$d.pcd" "$dst/rel_map_1_$d.pcd" 2>/dev/null
+    cp "$C2X_TMP_DIR/c2x_explored_map_drone$d.pcd" "$dst/rel_map_1_$d.pcd" 2>/dev/null
   done
   # Mappa 3D: un drone -> rel_mappa3d_1_1 come sempre; sciame -> la mappa FUSA di tutti i
   # droni in rel_mappa3d_1_sciame.
@@ -273,7 +347,7 @@ archivia_run() {
     # Registro di volo: il piu' recente dell'istanza, ma solo se scritto durante
     # QUESTA run (altrimenti, se PX4 non ha registrato, si archivierebbe quello
     # di una run precedente).
-    ulg=$(find "$PX4_BUILD/rootfs/instance_$i/log" -name '*.ulg' -newermt "@$RUN_T0" \
+    ulg=$(find "$PX4_ROOTFS/instance_$i/log" -name '*.ulg' -newermt "@$RUN_T0" \
             -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
     [ -n "$ulg" ] && cp "$ulg" "$dst/rel_ulog_1_$i.ulg"
   done
@@ -283,7 +357,7 @@ archivia_run() {
   {
     echo "inizio:          $(date -d "@$RUN_T0" '+%Y-%m-%d %H:%M:%S')"
     echo "fine:            $(date '+%Y-%m-%d %H:%M:%S')${1:+  (run interrotta)}"
-    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE PIANIFICATORE=$PIANIFICATORE${VOLO_PROVA_LATO:+ VOLO_PROVA_LATO=$VOLO_PROVA_LATO}${VOLO_PROVA_VERSO:+ VOLO_PROVA_VERSO=$VOLO_PROVA_VERSO}${VOLO_PROVA_ACC:+ VOLO_PROVA_ACC=$VOLO_PROVA_ACC}${VOLO_PROVA_IMB:+ VOLO_PROVA_IMB=$VOLO_PROVA_IMB} VEL_MAX=$VEL_MAX${IMBARDATA_MAX:+ IMBARDATA_MAX=$IMBARDATA_MAX}${PESO_IMBARDATA_GIRO:+ PESO_IMBARDATA_GIRO=$PESO_IMBARDATA_GIRO}${EPIC_PARAMETRI:+ EPIC_PARAMETRI=\"$EPIC_PARAMETRI\"}${FASTLIO_PARAMETRI:+ FASTLIO_PARAMETRI=\"$FASTLIO_PARAMETRI\"}${SCANSIONI:+ SCANSIONI=$SCANSIONI}${SCANSIONI_VOXEL:+ SCANSIONI_VOXEL=$SCANSIONI_VOXEL} GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${GPU_EGL:+ GPU_EGL=$GPU_EGL}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${PX4_VEL_MAX:+ PX4_VEL_MAX=$PX4_VEL_MAX}${PX4_TILT_MAX:+ PX4_TILT_MAX=$PX4_TILT_MAX}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${QUOTA_MINIMA:+ QUOTA_MINIMA=$QUOTA_MINIMA}${BAG_LIO:+ BAG_LIO=$BAG_LIO}${RAFFINA:+ RAFFINA=$RAFFINA} POSTPRODUZIONE=$POSTPRODUZIONE JETSON=$JETSON${PAVIMENTO_PIATTO:+ PAVIMENTO_PIATTO=$PAVIMENTO_PIATTO}${VOLO_SUOLO:+ VOLO_SUOLO=$VOLO_SUOLO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"} ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
+    echo "comando:         ODOM_SOURCE=$ODOM_SOURCE PIANIFICATORE=$PIANIFICATORE${VOLO_PROVA_LATO:+ VOLO_PROVA_LATO=$VOLO_PROVA_LATO}${VOLO_PROVA_VERSO:+ VOLO_PROVA_VERSO=$VOLO_PROVA_VERSO}${VOLO_PROVA_ACC:+ VOLO_PROVA_ACC=$VOLO_PROVA_ACC}${VOLO_PROVA_IMB:+ VOLO_PROVA_IMB=$VOLO_PROVA_IMB} VEL_MAX=$VEL_MAX${IMBARDATA_MAX:+ IMBARDATA_MAX=$IMBARDATA_MAX}${PESO_IMBARDATA_GIRO:+ PESO_IMBARDATA_GIRO=$PESO_IMBARDATA_GIRO}${EPIC_PARAMETRI:+ EPIC_PARAMETRI=\"$EPIC_PARAMETRI\"}${FASTLIO_PARAMETRI:+ FASTLIO_PARAMETRI=\"$FASTLIO_PARAMETRI\"}${SCANSIONI:+ SCANSIONI=$SCANSIONI}${SCANSIONI_VOXEL:+ SCANSIONI_VOXEL=$SCANSIONI_VOXEL} GIRO_INIZIALE=$GIRO_INIZIALE MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO TEMPO_SIM=$TEMPO_SIM${GPU_EGL:+ GPU_EGL=$GPU_EGL}${PX4_VEL_P_ACC:+ PX4_VEL_P_ACC=$PX4_VEL_P_ACC}${PX4_VEL_MAX:+ PX4_VEL_MAX=$PX4_VEL_MAX}${PX4_TILT_MAX:+ PX4_TILT_MAX=$PX4_TILT_MAX}${SALTO_RIFERIMENTO:+ SALTO_RIFERIMENTO=$SALTO_RIFERIMENTO}${QUOTA_MINIMA:+ QUOTA_MINIMA=$QUOTA_MINIMA}${BAG_LIO:+ BAG_LIO=$BAG_LIO}${RAFFINA:+ RAFFINA=$RAFFINA} POSTPRODUZIONE=$POSTPRODUZIONE JETSON=$JETSON${PAVIMENTO_PIATTO:+ PAVIMENTO_PIATTO=$PAVIMENTO_PIATTO}${VOLO_SUOLO:+ VOLO_SUOLO=$VOLO_SUOLO}${SPAWN:+ SPAWN=\"$SPAWN\"}${BOX:+ BOX=\"$BOX\"}${OGGETTI:+ OGGETTI=\"$OGGETTI\" RILEVATORE=$RILEVATORE}$([ "$IR" = 1 ] && echo " IR=1")$([ "$FOTO_TUTTE" = 1 ] && echo " FOTO_TUTTE=1")$([ "$MAX_FLIGHT_Z" != "2.0" ] && echo " MAX_FLIGHT_Z=$MAX_FLIGHT_Z")$([ "$BAG_COMPLETO" = 1 ] && echo " BAG_COMPLETO=1") ./scripts/run_multi_exploration.sh $SCENARIO $DRONE_NUM"
     echo "droni:           $DRONE_NUM"
     echo "RTF medio:       $( [ -s "$LOG_DIR/rtf.txt" ] && awk '{s+=$1; n++} END {if (n) printf "%.2f (%d campioni)", s/n, n}' "$LOG_DIR/rtf.txt" || echo '-')"
     echo "mondo:           $MONDO_NOME ($MONDO_ORIGINE)"
@@ -307,17 +381,37 @@ PIDS=()
 cleanup() {
   echo ""
   echo "[cleanup] Arresto di tutti i processi..."
+  # registrazione del volo (BAG_COMPLETO=1) ancora aperta (run interrotta): SIGINT, che chiude i file MCAP
+  # col loro indice; uccisa con -9 andrebbe reindicizzata (ros2 bag reindex)
+  if [ -n "$BAG_VOLO_PID" ] && kill -0 "$BAG_VOLO_PID" 2>/dev/null; then
+    kill -INT "$BAG_VOLO_PID" 2>/dev/null
+    for i in 1 2 3 4 5; do kill -0 "$BAG_VOLO_PID" 2>/dev/null || break; sleep 1; done
+  fi
   for pid in "${PIDS[@]}"; do
     kill -9 "$pid" 2>/dev/null
   done
-  pkill -9 -f "MicroXRCEAgent" 2>/dev/null
-  pkill -9 -f "bin/px4" 2>/dev/null
-  pkill -9 -f "gz sim" 2>/dev/null
-  pkill -9 -f "parameter_bridge" 2>/dev/null
-  pkill -9 -f "c2x_px4_bridge" 2>/dev/null
-  pkill -9 -f "esploratore" 2>/dev/null   # il pianificatore nuovo (PIANO_EPIC_RL.md)
-  pkill -9 -f "fastlio_mapping" 2>/dev/null
-  pkill -9 -f "registra_mappa.py" 2>/dev/null
+  if [ -n "$SLOT" ]; then
+    # posto: solo i processi di QUESTA run (hanno C2X_RUN_ID nell'ambiente, anche gli orfani)
+    local p
+    for p in $(grep -lsa "C2X_RUN_ID=$C2X_RUN_ID" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do
+      [ "$p" != "$$" ] && kill -9 "$p" 2>/dev/null
+    done
+    # memoria condivisa DDS dei processi appena chiusi: solo i segmenti zombie (fastdds shm clean lascia
+    # quelli degli altri posti); senza, 16 GB in /dev/shm dopo un pomeriggio di batterie (14 dic 2026)
+    sleep 1
+    ( source "$ROS2_SETUP" >/dev/null 2>&1; fastdds shm clean >/dev/null 2>&1 )
+  else
+    pkill -9 -f "MicroXRCEAgent" 2>/dev/null
+    pkill -9 -f "bin/px4" 2>/dev/null
+    pkill -9 -f "gz sim" 2>/dev/null
+    pkill -9 -f "parameter_bridge" 2>/dev/null
+    pkill -9 -f "c2x_px4_bridge" 2>/dev/null
+    pkill -9 -f "esploratore" 2>/dev/null   # il pianificatore nuovo (PIANO_EPIC_RL.md)
+    pkill -9 -f "fastlio_mapping" 2>/dev/null
+    pkill -9 -f "registra_mappa.py" 2>/dev/null
+    pkill -9 -f "rileva_oggetti.py" 2>/dev/null
+    pkill -9 -f "comprimi_camera.py" 2>/dev/null
+  fi
   # Run chiusa a meta' (Ctrl+C in volo, errore): se lo stack era partito si
   # archivia quello che c'e'. A fine run normale e' gia' archiviata.
   # Le sessioni di collaudo (SOLO_STIMA=1) non sono missioni: niente archivio in risultati_prova.
@@ -442,7 +536,7 @@ echo "[1/6] Avvio di $DRONE_NUM istanze PX4 SITL + Gazebo (mondo: $PX4_GZ_WORLD)
 # mondo preparato. Cosi' il progetto si sposta o si copia senza toccare nulla.
 MODELLI_PX4="$PX4_DIR/Tools/simulation/gz/models"
 MODELLI_RUN="$MODELLI_PX4"
-cat > "$PX4_BUILD/rootfs/gz_env.sh" <<GZENV
+cat > "$PX4_ROOTFS/gz_env.sh" <<GZENV
 #!/usr/bin/env bash
 # SCRITTO DA scripts/run_multi_exploration.sh a ogni run (percorsi di questa copia).
 export PX4_GZ_MODELS=$MODELLI_RUN
@@ -462,7 +556,7 @@ for d in $(seq 1 "$DRONE_NUM"); do
   # and px4-rc.gzsim sources ../gz_env.sh relative to it - hence a subdirectory
   # of rootfs/, where the build puts that file. Same layout as PX4's own
   # Tools/simulation/sitl_multiple_run.sh.
-  inst_dir="$PX4_BUILD/rootfs/instance_$inst"
+  inst_dir="$PX4_ROOTFS/instance_$inst"
   mkdir -p "$inst_dir"
   # PX4 SALVA I PARAMETRI SU FILE E LI RILEGGE AL RIAVVIO. Sembra un dettaglio
   # e invece rende le run non riproducibili: l'airframe 22000 imposta i
@@ -492,6 +586,10 @@ for d in $(seq 1 "$DRONE_NUM"); do
     export PX4_SIM_MODEL=gz_x500_mid360
     export PX4_GZ_WORLD
     export PX4_GZ_MODEL_POSE="$pose"
+    if [ -n "$SLOT" ]; then
+      export PX4_GZ_SUFFISSO="$inst"
+      if [ "$inst" -eq 0 ]; then export PX4_UXRCE_DDS_NS=""; else export PX4_UXRCE_DDS_NS="px4_$inst"; fi
+    fi
     # Volo senza GPS: la legge l'airframe 22000 per spegnere il GNSS e
     # accendere la fusione della visione esterna. Va riesportata QUI dentro
     # insieme alle altre: la prima prova senza GPS e' volata col GPS acceso
@@ -503,9 +601,9 @@ for d in $(seq 1 "$DRONE_NUM"); do
     # Instance 0 starts the gz server (and the GUI if asked); the later ones
     # find the world already running and just spawn their model into it.
     if [[ "$SHOW_GUI" =~ ^[Yy] ]] && [ "$inst" -eq 0 ]; then
-      "$PX4_BUILD/bin/px4" -i "$inst" -d "$PX4_BUILD/etc" > "$LOG_DIR/px4_$inst.log" 2>&1
+      "$PX4_BUILD/bin/px4" -i "$((PX4_ISTANZA_BASE + inst))" -d "$PX4_BUILD/etc" > "$LOG_DIR/px4_$inst.log" 2>&1
     else
-      HEADLESS=1 "$PX4_BUILD/bin/px4" -i "$inst" -d "$PX4_BUILD/etc" \
+      HEADLESS=1 "$PX4_BUILD/bin/px4" -i "$((PX4_ISTANZA_BASE + inst))" -d "$PX4_BUILD/etc" \
         > "$LOG_DIR/px4_$inst.log" 2>&1
     fi
   ) &
@@ -529,7 +627,7 @@ done
 
 # --- 2. Micro XRCE-DDS Agent (one agent serves every instance) ---
 echo "[2/6] Avvio Micro XRCE-DDS Agent..."
-(MicroXRCEAgent udp4 -p 8888 > "$LOG_DIR/xrce.log" 2>&1) &
+(MicroXRCEAgent udp4 -p "${PX4_UXRCE_DDS_PORT:-8888}" > "$LOG_DIR/xrce.log" 2>&1) &
 PIDS+=($!)
 for i in $(seq 1 20); do
   # One session per PX4 instance.
@@ -563,6 +661,7 @@ launch_exploration_stack() {
       drone_num:="$DRONE_NUM" zona_config:="$MONDO_CONFIG" world:="$PX4_GZ_WORLD" \
       pianificatore:="$PIANIFICATORE" \
       spawn_poses:="$SPAWN_POSES_ARG" initial_spin_rate:="$GIRO_INIZIALE" max_vel:="$VEL_MAX" \
+      max_flight_z:="$MAX_FLIGHT_Z" \
       > "$LOG_DIR/exploration.log" 2>&1
   ) &
   EXPL_PID=$!
@@ -592,9 +691,17 @@ launch_exploration_stack() {
 
 stop_exploration_stack() {
   [ -n "$EXPL_PID" ] && kill -9 "$EXPL_PID" 2>/dev/null
-  pkill -9 -f "esploratore" 2>/dev/null
-  pkill -9 -f "c2x_px4_bridge" 2>/dev/null
-  pkill -9 -f "parameter_bridge" 2>/dev/null
+  if [ -n "$SLOT" ]; then
+    # posto (missioni in parallelo): solo i processi di questa run (C2X_RUN_ID), non quelli degli altri
+    local p
+    for p in $(grep -lsa "C2X_RUN_ID=$C2X_RUN_ID" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do
+      grep -qaE "esploratore|c2x_px4_bridge|parameter_bridge" "/proc/$p/cmdline" 2>/dev/null && kill -9 "$p" 2>/dev/null
+    done
+  else
+    pkill -9 -f "esploratore" 2>/dev/null
+    pkill -9 -f "c2x_px4_bridge" 2>/dev/null
+    pkill -9 -f "parameter_bridge" 2>/dev/null
+  fi
   sleep 3
 }
 
@@ -616,11 +723,67 @@ if [ "$MAPPA_REALISTICA" = "1" ]; then
     exec nice -n 10 python3 "$SCRIPT_DIR/registra_mappa.py" --world "$PX4_GZ_WORLD" \
       --drone "$(seq -s, 1 "$DRONE_NUM")" --out "$MAPPA_DIR" \
       $([ "$FOTO" = 1 ] && echo --foto) $([ "$TEMPO_SIM" = 1 ] && echo --tempo_sim) \
+      $([ "$FOTO" = 1 ] && [ "$IR" = 1 ] && echo --ir) \
+      $([ "$FOTO" = 1 ] && [ "$FOTO_TUTTE" = 1 ] && echo --kf_dist 0 --kf_ang 0 --kf_finestra 0) \
+      $([ "$FOTO" = 1 ] && [ "$BAG_COMPLETO" = 1 ] && echo --compresso --camera_topic "$CAMERA_JPEG") \
       $([ "${SCANSIONI:-0}" = 1 ] && echo --scansioni) \
       ${SCANSIONI_VOXEL:+--scansioni_voxel "$SCANSIONI_VOXEL"} \
     ) > "$LOG_DIR/registra_mappa.log" 2>&1 &
   REGISTRATORI+=($!)
+  # Riconoscimento degli oggetti (OGGETTI, vedi in cima): stessa telecamera (il ponte Gazebo -> ROS lo
+  # apre registra_mappa.py --foto), stesse nuvole; si ferma e salva con loro (SIGINT).
+  if [ -n "$OGGETTI" ] && [ "$FOTO" = "1" ]; then
+    rm -rf "$LOG_DIR/oggetti_drone1"
+    ( source "$ROS2_SETUP"; source "$WS_SETUP"
+      exec nice -n 10 python3 "$SCRIPT_DIR/rileva_oggetti.py" --drone 1 --classi "$OGGETTI" \
+        --rilevatore "$RILEVATORE" --mondo_sdf "$LOG_DIR/mondo/$MONDO_NOME.sdf" \
+        ${MODELLO_OGGETTI:+--modello "$MODELLO_OGGETTI"} \
+        $([ "$BAG_COMPLETO" = 1 ] && echo --compresso --camera_topic "$CAMERA_JPEG") \
+        $([ "$TEMPO_SIM" = 1 ] && echo --tempo_sim) --out "$LOG_DIR/oggetti_drone1"
+    ) > "$LOG_DIR/rileva_oggetti.log" 2>&1 &
+    REGISTRATORI+=($!)
+    echo "    Riconoscimento degli oggetti avviato ($OGGETTI, rilevatore $RILEVATORE)."
+  fi
   echo "    Registrazione della mappa realistica avviata ($([ "$FOTO" = 1 ] && echo "telecamera + lidar" || echo "solo lidar, telecamera spenta")$([ "$DRONE_NUM" -gt 1 ] && echo ", mappa fusa di $DRONE_NUM droni"))."
+fi
+# Registrazione completa del volo (BAG_COMPLETO=1, vedi in cima): la webcam simulata (JPEG come la TOALLIN)
+# e la bag dei dati grezzi, piu' volo.yaml con cio' che serve a dal_volo.sh per rifare tutto sul PC.
+# Parte prima dello stack, come il registratore, cosi' prende anche il decollo.
+if [ "$BAG_COMPLETO" = "1" ] && { [ "$MAPPA_REALISTICA" != "1" ] || [ "$FOTO" != "1" ]; }; then
+  echo "    ATTENZIONE: BAG_COMPLETO=1 vuole MAPPA_REALISTICA=1 e FOTO=1 (la telecamera la apre il registratore)."
+elif [ "$BAG_COMPLETO" = "1" ]; then
+  rm -rf "$LOG_DIR/volo"
+  cat > "$LOG_DIR/volo.yaml" << EOF
+# Registrazione completa del volo (run_multi_exploration.sh BAG_COMPLETO=1): cio' che serve a
+# scripts/dal_volo.sh per rifare sul PC stima, foto con le loro pose, mappe e gemelli.
+inizio: "$RUN_INIZIO"
+mondo: "$MONDO_NOME"
+spawn_poses: "$SPAWN_POSES_ARG"
+odom_source: "${ODOM_SOURCE:-px4}"
+tempo_sim: $TEMPO_SIM
+fastlio_parametri: "${FASTLIO_PARAMETRI:-}"
+pavimento_piatto: ${PAVIMENTO_PIATTO:-0}
+max_flight_z: $MAX_FLIGHT_Z
+foto_tutte: $FOTO_TUTTE
+ir: $IR
+scansioni: ${SCANSIONI:-0}
+scansioni_voxel: "${SCANSIONI_VOXEL:-}"
+raffina: ${RAFFINA:-0}
+oggetti: "$OGGETTI"
+camera_jpeg: "$CAMERA_JPEG"
+EOF
+  ( source "$ROS2_SETUP"; source "$WS_SETUP"
+    exec nice -n 5 python3 "$SCRIPT_DIR/comprimi_camera.py" --ingresso /drone_1/camera/image --uscita "$CAMERA_JPEG"
+  ) > "$LOG_DIR/comprimi_camera.log" 2>&1 &
+  PIDS+=($!)
+  ( source "$ROS2_SETUP"; source "$WS_SETUP"
+    exec nice -n 5 ros2 bag record --use-sim-time -s mcap --max-bag-size 1000000000 -o "$LOG_DIR/volo" \
+      /drone_1/lidar/points /drone_1/lidar/imu "$CAMERA_JPEG" $([ "$IR" = 1 ] && echo /drone_1/camera_ir/image) \
+      /drone_1/ispezioni /drone_1/oggetti /drone_1/lio/odometry /drone_1/odom_world
+  ) > "$LOG_DIR/bag_volo.log" 2>&1 &
+  BAG_VOLO_PID=$!
+  REGISTRATORI+=($BAG_VOLO_PID)
+  echo "    Registrazione completa del volo avviata ($LOG_DIR/volo): lidar, IMU, foto JPEG$([ "$IR" = 1 ] && echo ", infrarossi"), eventi."
 fi
 # BAG_LIO=1 (9 dicembre 2026): bag di lidar (dopo l'adattatore), IMU e odometria di FAST-LIO del
 # drone 1, col tempo simulato, per rigiocare FAST-LIO dopo il volo con impostazioni diverse
@@ -819,7 +982,7 @@ for d in $(seq 1 "$DRONE_NUM"); do
   # la chiamata aspettava per sempre ("waiting for service to become available...").
   timeout 60 bash -c "source $ROS2_SETUP; source $WS_SETUP; ros2 service call /drone_$d/sdf_map/save_map std_srvs/srv/Trigger" \
     > "$LOG_DIR/save_map_$d.log" 2>&1
-  p="/tmp/c2x_explored_map_drone$d.pcd"
+  p="$C2X_TMP_DIR/c2x_explored_map_drone$d.pcd"
   if [ -f "$p" ]; then
     PCD_PATHS+=("$p")
     echo "    drone $d -> $p"
@@ -893,5 +1056,22 @@ if [ "$MAPPA_REALISTICA" = "1" ]; then
 fi
 echo "=== Archivio della run ==="
 archivia_run
+# Gemelli digitali degli oggetti ispezionati (OGGETTI, POSTPRODUZIONE=1): dai dati grezzi archiviati
+if [ -n "$OGGETTI" ] && [ "$POSTPRODUZIONE" = "1" ] && [ -n "$RUN_ARCHIVIO" ] && [ -f "$RUN_ARCHIVIO/rel_oggetti_1.json" ]; then
+  echo "=== Gemelli digitali degli oggetti ispezionati ==="
+  # a priorita' bassa: con altre missioni in parallelo (SLOT) il carico in piu' faceva divergere FAST-LIO
+  OMP_NUM_THREADS=8 PATH=/usr/bin:$PATH nice -n 15 /usr/bin/python3 "$SCRIPT_DIR/gemello_digitale.py" "$RUN_ARCHIVIO" \
+    > "$LOG_DIR/gemelli.log" 2>&1
+  grep "^\[gemello\]" "$LOG_DIR/gemelli.log" | sed 's/^/    /'
+  # video di un giro attorno a ogni gemello (un solo processo: un renderer fuori schermo)
+  GEMELLI=()
+  for g in "$RUN_ARCHIVIO"/gemelli/*/superficie.obj; do [ -f "$g" ] && GEMELLI+=("$(dirname "$g")"); done
+  if [ ${#GEMELLI[@]} -gt 0 ]; then
+    PATH=/usr/bin:$PATH nice -n 15 /usr/bin/python3 "$SCRIPT_DIR/video_gemello.py" "${GEMELLI[@]}" \
+      >> "$LOG_DIR/gemelli.log" 2>&1
+    grep "^\[video_gemello\]" "$LOG_DIR/gemelli.log" | sed 's/^/    /'
+  fi
+  cp "$LOG_DIR/gemelli.log" "$RUN_ARCHIVIO/rel_gemelli.log" 2>/dev/null
+fi
 echo "Premi Ctrl+C in questo terminale per chiudere tutta la simulazione."
 wait

@@ -30,9 +30,10 @@ from nucleo_esplorazione import Esplorazione  # noqa: E402  (compila.sh)
 
 @dataclass
 class Parametri:
-    # moto (tarati sulle missioni in Gazebo, cubicle_office 1 dic: 0.75 m/s di media in moto)
-    vel: float = 0.85                 # m/s di crociera
-    vel_imbardata: float = 0.6        # rad/s (yaw_max_vel)
+    # moto. RITARATI il 12 dicembre 2026 sul drone di oggi (VEL_MAX 2 con MaxTiltAngle 0.2: 1.22-1.37 m/s
+    # di media in moto in Gazebo; IMBARDATA_MAX 1.5). Prima (1 dic): 0.85 m/s e 0.6 rad/s.
+    vel: float = 1.3                  # m/s di crociera
+    vel_imbardata: float = 1.5        # rad/s (yaw_max_vel)
     sosta: float = 0.6                # s persi a ogni meta raggiunta (frenata e ripartenza)
     sovrapposizione: float = 1.5      # s di rotazione finale fatti gia' nell'avvicinamento
     passo_volo: float = 0.25          # m fra due campioni lungo il percorso
@@ -45,11 +46,15 @@ class Parametri:
     portata_foto: float = 8.0
     # webcam a bordo: (imbardata relativa, beccheggio verso il basso, campo orizzontale), gradi.
     # Di serie quella del drone (avanti, 8.6 in giu', 90). Prove del 3 dic 2026 (esperimenti.py tc*).
-    telecamere: tuple = ((0.0, 8.6, 90.0),)
+    telecamere: tuple = ((0.0, 8.6, 53.8),)
+    # TOALLIN 2K montata in VERTICALE (12 dic 2026, modello x500_mid360): 53.8 x 84.1 gradi -> rapporto
+    # tan(v/2)/tan(h/2) = 1.78 e raggi 27 x 48; prima (webcam 4:3 orizzontale) 0.75 e 48 x 36
+    aspetto_camera: float = 1.78
+    raggi_camera: tuple = (27, 48)
     # FOTO IN VOLO (prova del 3 dic 2026): nei trasferimenti la prua si gira fino a yaw_foto gradi
     # dalla direzione del moto verso le superfici non ancora fotografate (il lidar inclinato tollera
     # 75 gradi: controllo "cieco" del nodo). 0 = prua sul moto, come EPIC.
-    yaw_foto: float = 0.0
+    yaw_foto: float = 60.0            # come foto_in_volo.deviazione delle missioni (dic 2026)
     # frontiere (EPIC)
     blocco: float = 2.0               # m, lato dei blocchi di ammassi e zone
     min_frontiera: int = 15           # voxel di frontiera sotto cui un ammasso non conta (piccoli)
@@ -58,8 +63,8 @@ class Parametri:
     # webcam (strato_foto.cpp)
     min_zona: int = 20                # voxel di superficie (~6 celle da 0.4 m del nodo)
     campioni_zona: int = 8
-    max_zone: int = 8
-    max_viste: int = 6
+    max_zone: int = 16                # come foto.max_zone / foto.max_viste di esploratore.yaml (dic 2026)
+    max_viste: int = 16
     min_copertura: int = 3
     raggi_foto: tuple = (2.0, 3.5)
     quote_foto: tuple = (1.1, 1.8)
@@ -67,6 +72,10 @@ class Parametri:
     # politica
     k_osservati: int = 30             # candidati che la rete vede (i piu' vicini per percorso)
     ricompensa: str = 'tempo'         # 'tempo' (-secondi/100) o 'copertura' (la prima prova)
+    # RIENTRO (12 dicembre 2026): alla fine dell'episodio anche il tempo per tornare alla partenza
+    # (A* / vel) pesato cosi' (0 = come prima): la missione vera finisce a casa, e senza questo la
+    # rete chiudeva lontano (in Gazebo il rientro e' il 7-14% della strada).
+    peso_rientro: float = 1.0
     # fine
     tempo_max: float = 1500.0         # s
 
@@ -376,7 +385,15 @@ class Ambiente:
             # solo il tempo: l'episodio finisce quando frontiere e zone sono esaurite (viste,
             # fotografate o abbandonate sul posto), quindi minimizzarlo e' finire la missione prima
             ricompensa = -dt / 100.0
+        if p.peso_rientro > 0.0 and self.finito():
+            ricompensa -= p.peso_rientro * self.tempo_rientro() / 100.0
         return ricompensa, self.finito()
+
+    def tempo_rientro(self):
+        """Secondi per tornare alla partenza a velocita' di crociera (A* nella fascia di volo)."""
+        lung, _ = Esplorazione.astar(self.libero, self.m.origine[:2], self.m.ris, self.pos[:2].tolist(),
+                                     [float(self.m.partenza[0]), float(self.m.partenza[1])])
+        return lung / self.par.vel if math.isfinite(lung) else 0.0
 
     def _abbandona(self, c):
         g = c['voxel']
@@ -457,7 +474,8 @@ class Ambiente:
         if self._cam_attiva == k:
             return
         _, giu, hfov = self.par.telecamere[k]
-        self.n.imposta_camera(math.radians(hfov), 48, 36, 0.75, (0.16, 0, -0.05), math.radians(giu),
+        self.n.imposta_camera(math.radians(hfov), self.par.raggi_camera[0], self.par.raggi_camera[1],
+                              self.par.aspetto_camera, (0.16, 0, -0.05), math.radians(giu),
                               self.par.portata_foto)
         self._cam_attiva = k
 

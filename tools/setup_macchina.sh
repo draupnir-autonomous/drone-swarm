@@ -72,8 +72,27 @@ if [ "$DIPENDENZE" = 1 ]; then
   # altre analisi leggono il .ulg con pyulog; registra_mappa.py salva le foto con Pillow; i grafici
   # delle analisi usano matplotlib.
   sudo apt-get install -y python3-pil python3-matplotlib
+  # Webcam del drone vero a piena risoluzione (14 dicembre 2026, ros2_ws/scripts/cattura_webcam.py):
+  # ffmpeg legge l'MJPEG 2560x1440 a 30 fps della TOALLIN senza decodificarlo; v4l2-ctl elenca formati
+  # e dispositivi (la telecamera a infrarossi e' un secondo /dev/videoN).
+  sudo apt-get install -y ffmpeg v4l-utils
   python3 -c "import pyulog" 2>/dev/null \
     || python3 -m pip install --user --break-system-packages pyulog
+  # Riconoscimento degli oggetti (14 dicembre 2026, scripts/rileva_oggetti.py --rilevatore onnx): la rete
+  # YOLO11n esportata in ONNX (modelli_oggetti/yolo11n.onnx, la fa tools/esporta_yolo.sh sul PC) con
+  # onnxruntime, senza PyTorch. --no-deps: onnxruntime vorrebbe protobuf 7 nella cartella utente, che
+  # metterebbe in ombra il protobuf 3.21 di sistema dei collegamenti Python di Gazebo; numpy c'e' gia'.
+  # Sulla Jetson la versione con la GPU (TensorRT FP16) dell'indice di Jetson AI Lab per JetPack 6: la
+  # CPU in volo serve a FAST-LIO e al pianificatore. Il primo avvio compila il motore TensorRT (qualche
+  # minuto) e lo tiene in modelli_oggetti/trt_cache.
+  if [ "$ARCH" = aarch64 ]; then
+    python3 -c "import onnxruntime" 2>/dev/null || python3 -m pip install --user --break-system-packages \
+      --no-deps onnxruntime-gpu --extra-index-url https://pypi.jetson-ai-lab.io/jp6/cu126 \
+      || echo "ATTENZIONE: onnxruntime-gpu non installato: il riconoscimento userebbe la CPU (lento)."
+  else
+    python3 -c "import onnxruntime" 2>/dev/null \
+      || python3 -m pip install --user --break-system-packages --no-deps onnxruntime==1.32.0
+  fi
 fi
 
 if [ "$COMPILA" = 1 ]; then

@@ -34,11 +34,17 @@ def un_episodio(seme):
     while not amb.finito():
         X, c = amb.osserva()
         k = maestro_atsp(amb)
-        inizi.append(n)
-        righe.append(X)
-        contesti.append(c)
-        scelte.append(k)
-        n += len(X)
+        # ETICHETTA = posizione fra i candidati OSSERVATI (12 dicembre 2026): osserva() da' solo i
+        # k_osservati piu' vicini, mentre il maestro ritorna l'indice nella lista completa. Salvando
+        # quello, nei dati rigenerati il 12 dic il 60% delle scelte cadeva fuori dalle righe salvate e
+        # l'imitazione non imparava (perdita ferma a 2.99, accordo 10.9%). Scelte fuori dagli
+        # osservati: il passo si fa, l'esempio no.
+        if k in amb.indici_osservati:
+            inizi.append(n)
+            righe.append(X)
+            contesti.append(c)
+            scelte.append(amb.indici_osservati.index(k))
+            n += len(X)
         amb.passo(k)
     vista, foto, _ = amb.conteggi()
     return (np.concatenate(righe), np.array(inizi), np.array(contesti), np.array(scelte),

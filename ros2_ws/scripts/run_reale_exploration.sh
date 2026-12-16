@@ -53,21 +53,27 @@
 #   FOTO                   1 = webcam accesa e mappa 3D colorata con le sue foto (novembre 2026);
 #                          di serie 1 sul drone vero se c'e' CAMERA_DEV, 0 in simulazione (con
 #                          FOTO=1 la telecamera del modello simulato). 0 = mappa 3D grigia
-#   CAMERA_DEV=/dev/video0 la webcam USB (cam2image di image_tools, solo /dev/videoN)
-#   CAMERA_LARGHEZZA=640 CAMERA_ALTEZZA=480  immagine chiesta alla webcam. Con la TOALLIN 2K
-#                          (16:9, 92 gradi in diagonale) un formato 16:9, es. 1280x720 con
-#                          CAMERA_HFOV=84: un 4:3 la ritaglia e il campo non e' piu' quello
-#   CAMERA_RUOTA=0         90 o -90: webcam montata girata (in verticale, consigliato per la
-#                          TOALLIN: 84 gradi in verticale invece di 54). I fotogrammi si raddrizzano
+#   CAMERA_DEV=/dev/video0 la webcam USB (solo /dev/videoN)
+#   CAMERA_CATTURA=ffmpeg  (14 dicembre 2026) scripts/cattura_webcam.py: ffmpeg legge l'MJPEG della
+#                          webcam e lo passa senza decodificarlo (/camera/image_raw/compressed), l'unico
+#                          modo di avere 2560x1440 a 30 fps in USB 2.0; registra_mappa.py salva i JPEG
+#                          come sono. cam2image = come fino al 14 dicembre (OpenCV, sceglie YUYV: a
+#                          piena risoluzione pochi fotogrammi al secondo), /camera/image_raw
+#   CAMERA_LARGHEZZA=2560 CAMERA_ALTEZZA=1440  immagine chiesta alla webcam: la TOALLIN 2K al massimo
+#                          (16:9; un 4:3 la ritaglia e il campo non e' piu' quello). Fino al 14
+#                          dicembre 640x480: v4l2-ctl -d /dev/video0 --list-formats-ext dice cosa offre
+#   CAMERA_RUOTA=0         90 o -90: webcam montata girata (in verticale). I fotogrammi si raddrizzano
 #                          prima di usarli (registra_mappa.py --ruota): il segno si sceglie
 #                          guardando un fotogramma salvato (pavimento in basso), e CAMERA_HFOV vale
-#                          dopo la rotazione (53.8 per la TOALLIN)
-#   CAMERA_HZ=30           letture al secondo di cam2image: come la webcam, altrimenti si leggono
-#                          fotogrammi rimasti nel buffer, vecchi anche di 0.1 s
+#                          dopo la rotazione (53.8 per la TOALLIN). La TOALLIN e' montata DRITTA (14 dic)
+#   CAMERA_HZ=30           fotogrammi al secondo chiesti alla webcam (tutti e 30 della TOALLIN)
+#   CAMERA_IR_DEV=         telecamera a infrarossi della webcam (es. /dev/video2, v4l2-ctl --list-devices),
+#                          vuoto = niente; con CAMERA_IR_LARGHEZZA=640 CAMERA_IR_ALTEZZA=360 (formato GREY:
+#                          da verificare). Solo con CAMERA_CATTURA=ffmpeg; su /camera_ir/image_raw
 #   CAMERA_POS="0.16,0,-0.05" obiettivo della webcam rispetto al punto di riferimento del drone
 #                          (x avanti, y sinistra, z su) [m]   } MISURARLE: con valori sbagliati
 #   CAMERA_GIU=0           inclinazione verso il basso [gradi] } i colori finiscono spostati
-#   CAMERA_HFOV=50         campo di vista orizzontale [gradi]  } (si correggono dopo il volo:
+#   CAMERA_HFOV=84.1       campo di vista orizzontale [gradi]  } (si correggono dopo il volo:
 #                                                              ricostruisci_mappa.py --cam_giu ...)
 #   CAMERA_RITARDO=0.05    anticipo dello scatto sulla marca temporale di cam2image [s]
 #   DAL_COLLAUDO=1         agente DDS e driver Livox sono quelli di scripts/collaudo/avvia_collaudo.sh
@@ -142,10 +148,16 @@ CAMERA_HZ="${CAMERA_HZ:-30}"
 # 1 dicembre 2026: webcam subito sotto il Mid-360 (altezza stimata, da misurare).
 CAMERA_POS="${CAMERA_POS:-0.16,0,-0.05}"
 CAMERA_GIU="${CAMERA_GIU:-0}"
-CAMERA_HFOV="${CAMERA_HFOV:-50}"
-CAMERA_LARGHEZZA="${CAMERA_LARGHEZZA:-640}"
-CAMERA_ALTEZZA="${CAMERA_ALTEZZA:-480}"
+# TOALLIN 2K dritta (14 dicembre 2026): 92 gradi in diagonale = 84.1 in orizzontale a 16:9
+CAMERA_HFOV="${CAMERA_HFOV:-84.1}"
+CAMERA_LARGHEZZA="${CAMERA_LARGHEZZA:-2560}"
+CAMERA_ALTEZZA="${CAMERA_ALTEZZA:-1440}"
 CAMERA_RUOTA="${CAMERA_RUOTA:-0}"
+CAMERA_CATTURA="${CAMERA_CATTURA:-ffmpeg}"
+CAMERA_IR_DEV="${CAMERA_IR_DEV:-}"
+CAMERA_IR_LARGHEZZA="${CAMERA_IR_LARGHEZZA:-640}"
+CAMERA_IR_ALTEZZA="${CAMERA_IR_ALTEZZA:-360}"
+if [ "$CAMERA_CATTURA" = "ffmpeg" ]; then CAMERA_TOPIC=/camera/image_raw/compressed; else CAMERA_TOPIC=/camera/image_raw; fi
 export CAMERA_LARGHEZZA CAMERA_ALTEZZA CAMERA_RUOTA   # anche per lo strato foto del pianificatore
 CAMERA_RITARDO="${CAMERA_RITARDO:-0.05}"
 DAL_COLLAUDO="${DAL_COLLAUDO:-0}"
@@ -269,7 +281,7 @@ archivia_run() {
   {
     echo "inizio:          $(date -d "@$RUN_T0" '+%Y-%m-%d %H:%M:%S')"
     echo "fine:            $(date '+%Y-%m-%d %H:%M:%S')"
-    echo "comando:         BOX=\"$BOX\" VEL_MAX=$VEL_MAX QUOTA_ZONA=$QUOTA_ZONA TEMPO_MAX=$TEMPO_MAX TEMPO_VOLO_MAX=$TEMPO_VOLO_MAX GIRO_INIZIALE=$GIRO_INIZIALE PARTENZA_Z=$PARTENZA_Z LIDAR_POS=\"$LIDAR_POS\" LIDAR_ROT=\"$LIDAR_ROT\" MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO$([ "$FOTO" = 1 ] && [ "$MODO" = reale ] && echo " CAMERA_DEV=$CAMERA_DEV CAMERA_HZ=$CAMERA_HZ CAMERA_POS=\"$CAMERA_POS\" CAMERA_GIU=$CAMERA_GIU CAMERA_HFOV=$CAMERA_HFOV CAMERA_LARGHEZZA=$CAMERA_LARGHEZZA CAMERA_ALTEZZA=$CAMERA_ALTEZZA CAMERA_RUOTA=$CAMERA_RUOTA CAMERA_RITARDO=$CAMERA_RITARDO")$([ "$DAL_COLLAUDO" = 1 ] && echo " DAL_COLLAUDO=1") RECINTO_VIRTUALE=$RECINTO_VIRTUALE MARGINE_RECINTO=$MARGINE_RECINTO QUOTA_ALLARME=$QUOTA_ALLARME VOXEL_MAPPA=$VOXEL_MAPPA${RITAGLIO_MAPPA:+ RITAGLIO_MAPPA=$RITAGLIO_MAPPA} TAGLIO_MAPPA=$TAGLIO_MAPPA${SALUTE_MIN_AGGANCIATI:+ SALUTE_MIN_AGGANCIATI=$SALUTE_MIN_AGGANCIATI}$([ "$MODO" = reale ] && echo " FAST_LIO_CONFIG=$(basename "$FAST_LIO_CONFIG")")${SIM_RECINTO:+ SIM_RECINTO=$SIM_RECINTO}${SIM_PX4_VEL_MAX:+ SIM_PX4_VEL_MAX=$SIM_PX4_VEL_MAX} ./scripts/run_reale_exploration.sh $([ "$MODO" = sim ] && echo "sim $MONDO_SIM" || echo "$PORTA")"
+    echo "comando:         BOX=\"$BOX\" VEL_MAX=$VEL_MAX QUOTA_ZONA=$QUOTA_ZONA TEMPO_MAX=$TEMPO_MAX TEMPO_VOLO_MAX=$TEMPO_VOLO_MAX GIRO_INIZIALE=$GIRO_INIZIALE PARTENZA_Z=$PARTENZA_Z LIDAR_POS=\"$LIDAR_POS\" LIDAR_ROT=\"$LIDAR_ROT\" MAPPA_REALISTICA=$MAPPA_REALISTICA FOTO=$FOTO$([ "$FOTO" = 1 ] && [ "$MODO" = reale ] && echo " CAMERA_DEV=$CAMERA_DEV CAMERA_HZ=$CAMERA_HZ CAMERA_POS=\"$CAMERA_POS\" CAMERA_GIU=$CAMERA_GIU CAMERA_HFOV=$CAMERA_HFOV CAMERA_LARGHEZZA=$CAMERA_LARGHEZZA CAMERA_ALTEZZA=$CAMERA_ALTEZZA CAMERA_RUOTA=$CAMERA_RUOTA CAMERA_RITARDO=$CAMERA_RITARDO CAMERA_CATTURA=$CAMERA_CATTURA${CAMERA_IR_DEV:+ CAMERA_IR_DEV=$CAMERA_IR_DEV}")$([ "$DAL_COLLAUDO" = 1 ] && echo " DAL_COLLAUDO=1") RECINTO_VIRTUALE=$RECINTO_VIRTUALE MARGINE_RECINTO=$MARGINE_RECINTO QUOTA_ALLARME=$QUOTA_ALLARME VOXEL_MAPPA=$VOXEL_MAPPA${RITAGLIO_MAPPA:+ RITAGLIO_MAPPA=$RITAGLIO_MAPPA} TAGLIO_MAPPA=$TAGLIO_MAPPA${SALUTE_MIN_AGGANCIATI:+ SALUTE_MIN_AGGANCIATI=$SALUTE_MIN_AGGANCIATI}$([ "$MODO" = reale ] && echo " FAST_LIO_CONFIG=$(basename "$FAST_LIO_CONFIG")")${SIM_RECINTO:+ SIM_RECINTO=$SIM_RECINTO}${SIM_PX4_VEL_MAX:+ SIM_PX4_VEL_MAX=$SIM_PX4_VEL_MAX} ./scripts/run_reale_exploration.sh $([ "$MODO" = sim ] && echo "sim $MONDO_SIM" || echo "$PORTA")"
     echo "modo:            $([ "$MODO" = sim ] && echo "prova in simulazione ($MONDO_NOME)" || echo "drone vero")"
     echo "esito:           $ESITO"
     echo "esplorazione finita: $(grep -c 'has finished expl' "$LOG_DIR/exploration.log" 2>/dev/null)/1"
@@ -361,7 +373,7 @@ if [ "$MODO" != "reale" ] || [ "$DAL_COLLAUDO" != "1" ]; then
   [ "$MODO" = "reale" ] && SCHEMA="$SCHEMA|livox_ros_driver2_node"
 fi
 # Una webcam gia' aperta da un altro cam2image (collaudo, run precedente) non si riapre.
-[ "$MODO" = "reale" ] && [ "$FOTO" = "1" ] && SCHEMA="$SCHEMA|cam2image"
+[ "$MODO" = "reale" ] && [ "$FOTO" = "1" ] && SCHEMA="$SCHEMA|cam2image|cattura_webcam\.py"
 RESIDUI=$(ps -eo pid,args | grep -E "$SCHEMA" | grep -v grep | grep -vE "^ *($MIEI) ")
 if [ -n "$RESIDUI" ]; then
   echo "ERRORE: processi di una sessione precedente ancora attivi:"
@@ -389,9 +401,16 @@ if [ "$MODO" = "reale" ]; then
   fi
   if [ "$FOTO" = "1" ]; then
     [ -e "$CAMERA_DEV" ] || { echo "ERRORE: FOTO=1 ma nessuna webcam su $CAMERA_DEV (ls /dev/video*; FOTO=0 = mappa 3D grigia)"; exit 1; }
-    [[ "$CAMERA_DEV" =~ ^/dev/video[0-9]+$ ]] || { echo "ERRORE: CAMERA_DEV=$CAMERA_DEV: cam2image apre solo /dev/videoN"; exit 1; }
-    ros2 pkg executables image_tools 2>/dev/null | grep -q cam2image || {
-      echo "ERRORE: cam2image (pacchetto image_tools di ROS) non installato"; exit 1; }
+    [[ "$CAMERA_DEV" =~ ^/dev/video[0-9]+$ ]] || { echo "ERRORE: CAMERA_DEV=$CAMERA_DEV: solo /dev/videoN"; exit 1; }
+    if [ "$CAMERA_CATTURA" = "ffmpeg" ]; then
+      command -v ffmpeg >/dev/null || {
+        echo "ERRORE: ffmpeg non installato (sudo apt-get install ffmpeg v4l-utils; CAMERA_CATTURA=cam2image = come prima)"; exit 1; }
+      [ -z "$CAMERA_IR_DEV" ] || [ -e "$CAMERA_IR_DEV" ] || {
+        echo "ERRORE: CAMERA_IR_DEV=$CAMERA_IR_DEV non esiste (v4l2-ctl --list-devices; vuoto = niente infrarossi)"; exit 1; }
+    else
+      ros2 pkg executables image_tools 2>/dev/null | grep -q cam2image || {
+        echo "ERRORE: cam2image (pacchetto image_tools di ROS) non installato"; exit 1; }
+    fi
   fi
 fi
 if [ "$FOTO" = "1" ] && [ "$MODO" = "reale" ]; then
@@ -511,16 +530,22 @@ if [ "$MODO" = "reale" ]; then
     # Webcam per i colori della mappa 3D, come in collaudo_reale.launch.py ma letta alla sua
     # frequenza (CAMERA_HZ): con letture piu' lente cam2image prende i fotogrammi accodati nel
     # buffer del driver, vecchi fino a ~0.1 s, e la posa dello scatto sarebbe sbagliata.
-    echo "      telecamera $CAMERA_DEV su /camera/image_raw..."
-    N_CAM="${CAMERA_DEV##*[!0-9]}"
-    # frequency in cam2image e' double: "-p frequency:=30" (intero) lo fa abortire all'avvio
-    # (InvalidParameterTypeException), e la missione si ferma ai controlli a terra (8 nov).
-    FREQ_CAM=$(/usr/bin/python3 -c 'import sys; print(float(sys.argv[1]))' "$CAMERA_HZ")
-    avvia camera "$LOG_DIR/camera.log" ros2 run image_tools cam2image --ros-args \
-      -p device_id:="$N_CAM" -p width:="$CAMERA_LARGHEZZA" -p height:="$CAMERA_ALTEZZA" -p frequency:="$FREQ_CAM" \
-      -p reliability:=best_effort -p frame_id:=telecamera -r image:=/camera/image_raw
+    echo "      telecamera $CAMERA_DEV ${CAMERA_LARGHEZZA}x${CAMERA_ALTEZZA} a $CAMERA_HZ fps su $CAMERA_TOPIC ($CAMERA_CATTURA)${CAMERA_IR_DEV:+, infrarossi $CAMERA_IR_DEV}..."
+    if [ "$CAMERA_CATTURA" = "ffmpeg" ]; then
+      avvia camera "$LOG_DIR/camera.log" python3 "$SCRIPT_DIR/cattura_webcam.py" --dev "$CAMERA_DEV" \
+        --larghezza "$CAMERA_LARGHEZZA" --altezza "$CAMERA_ALTEZZA" --hz "$CAMERA_HZ" --topic "$CAMERA_TOPIC" \
+        ${CAMERA_IR_DEV:+--ir_dev "$CAMERA_IR_DEV" --ir_larghezza "$CAMERA_IR_LARGHEZZA" --ir_altezza "$CAMERA_IR_ALTEZZA"}
+    else
+      N_CAM="${CAMERA_DEV##*[!0-9]}"
+      # frequency in cam2image e' double: "-p frequency:=30" (intero) lo fa abortire all'avvio
+      # (InvalidParameterTypeException), e la missione si ferma ai controlli a terra (8 nov).
+      FREQ_CAM=$(/usr/bin/python3 -c 'import sys; print(float(sys.argv[1]))' "$CAMERA_HZ")
+      avvia camera "$LOG_DIR/camera.log" ros2 run image_tools cam2image --ros-args \
+        -p device_id:="$N_CAM" -p width:="$CAMERA_LARGHEZZA" -p height:="$CAMERA_ALTEZZA" -p frequency:="$FREQ_CAM" \
+        -p reliability:=best_effort -p frame_id:=telecamera -r image:=/camera/image_raw
+    fi
     sleep 2
-    vivo camera || { echo "ERRORE: cam2image si e' fermato:"; tail -5 "$LOG_DIR/camera.log"; exit 1; }
+    vivo camera || { echo "ERRORE: la cattura della webcam si e' fermata:"; tail -5 "$LOG_DIR/camera.log"; exit 1; }
   fi
 fi
 
@@ -530,7 +555,7 @@ CONTROLLI=(controlli --durata 8 --registro "$LOG_DIR/sorveglianza.log")
 [ "$SENZA_COLLAUDO" = "1" ] || [ "$MODO" = "sim" ] && CONTROLLI+=(--senza-collaudo)
 # La webcam deve gia' pubblicare (in simulazione la telecamera del modello arriva in ROS solo
 # col registratore della mappa, cioe' dopo il consenso).
-[ "$MODO" = "reale" ] && [ "$FOTO" = "1" ] && CONTROLLI+=(--camera /camera/image_raw)
+[ "$MODO" = "reale" ] && [ "$FOTO" = "1" ] && CONTROLLI+=(--camera "$CAMERA_TOPIC")
 python3 "${SORVEGLIA[@]}" "${CONTROLLI[@]}" || { echo "Controlli non superati: niente volo."; exit 1; }
 
 # ---------------------------------------------------------------- [5] consenso
@@ -566,9 +591,10 @@ print(f'{b[0]-m+p[0]:.2f},{b[1]-m+p[1]:.2f},{b[2]+m+p[0]:.2f},{b[3]+m+p[1]:.2f}'
   fi
   if [ "$MODO" = "reale" ]; then
     REG+=(--reale --lidar_offset="$LIDAR_POS")
-    [ "$FOTO" = "1" ] && REG+=(--foto --camera_topic /camera/image_raw --cam_pos="$CAMERA_POS"
+    [ "$FOTO" = "1" ] && REG+=(--foto --camera_topic "$CAMERA_TOPIC" --cam_pos="$CAMERA_POS"
                                --cam_giu "$CAMERA_GIU" --cam_hfov "$CAMERA_HFOV" --cam_ritardo "$CAMERA_RITARDO"
                                --ruota "$CAMERA_RUOTA")
+    [ "$FOTO" = "1" ] && [ "$CAMERA_CATTURA" = "ffmpeg" ] && REG+=(--compresso)
   else
     REG+=(--tempo_sim)
     [ "$FOTO" = "1" ] && REG+=(--foto --world "$MONDO_NOME")

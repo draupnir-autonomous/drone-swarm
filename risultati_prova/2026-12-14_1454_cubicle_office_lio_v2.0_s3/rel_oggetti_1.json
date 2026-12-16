@@ -1,0 +1,138 @@
+{
+ "classi": [
+  "car",
+  "fire hydrant"
+ ],
+ "rilevatore": "verita",
+ "rilevazioni": 713,
+ "localizzate": 572,
+ "secondi_di_calcolo": 19.5,
+ "oggetti": [
+  {
+   "id": 1,
+   "classe": "fire hydrant",
+   "centro": [
+    -5.001,
+    -8.014,
+    0.488
+   ],
+   "dimensioni": [
+    0.337,
+    0.705,
+    0.746
+   ],
+   "viste": 109,
+   "punti": 703,
+   "punteggio": 0.562,
+   "stato": "ispezionato",
+   "primo": 6.8,
+   "ultimo": 571.8,
+   "verita": "idrante"
+  },
+  {
+   "id": 2,
+   "classe": "car",
+   "centro": [
+    -0.668,
+    -11.299,
+    0.861
+   ],
+   "dimensioni": [
+    3.881,
+    1.916,
+    1.316
+   ],
+   "viste": 178,
+   "punti": 15236,
+   "punteggio": 0.745,
+   "stato": "ispezionato",
+   "primo": 18.8,
+   "ultimo": 567.4,
+   "verita": "utilitaria"
+  },
+  {
+   "id": 3,
+   "classe": "car",
+   "centro": [
+    -8.92,
+    -11.259,
+    1.168
+   ],
+   "dimensioni": [
+    4.844,
+    2.262,
+    1.885
+   ],
+   "viste": 191,
+   "punti": 26703,
+   "punteggio": 0.57,
+   "stato": "ispezionato",
+   "primo": 23.8,
+   "ultimo": 573.8,
+   "verita": "suv"
+  },
+  {
+   "id": 4,
+   "classe": "car",
+   "centro": [
+    7.623,
+    -13.8,
+    0.888
+   ],
+   "dimensioni": [
+    3.891,
+    1.91,
+    1.304
+   ],
+   "viste": 94,
+   "punti": 12241,
+   "punteggio": 0.635,
+   "stato": "ispezionato",
+   "primo": 51.4,
+   "ultimo": 566.8,
+   "verita": "utilitaria_rossa"
+  }
+ ],
+ "ispezioni": [
+  {
+   "id": 2,
+   "stato": "inizio",
+   "tempo": 41.656
+  },
+  {
+   "id": 2,
+   "stato": "fine",
+   "tempo": 82.276
+  },
+  {
+   "id": 1,
+   "stato": "inizio",
+   "tempo": 82.276
+  },
+  {
+   "id": 1,
+   "stato": "fine",
+   "tempo": 100.36
+  },
+  {
+   "id": 3,
+   "stato": "inizio",
+   "tempo": 100.36
+  },
+  {
+   "id": 3,
+   "stato": "fine",
+   "tempo": 144.58
+  },
+  {
+   "id": 4,
+   "stato": "inizio",
+   "tempo": 144.58
+  },
+  {
+   "id": 4,
+   "stato": "fine",
+   "tempo": 215.052
+  }
+ ]
+}

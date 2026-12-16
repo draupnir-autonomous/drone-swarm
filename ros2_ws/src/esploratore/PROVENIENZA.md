@@ -434,6 +434,67 @@ come nodo a sé (resta la sua parte della mappa), `traj_generator` e `process_ms
     32 (e foto.tempo_max 0.06) non meglio: 403-466 m, 21-27%, 99.18-99.49% (run 1856, 1904). Costo: il
     giro da 13.8 a 17.4% di un core del PC (piu' punti di vista da inserire nel grafo); il Dijkstra del
     punto 42 tiene la matrice a 0.1%.
+47. **Navigazione senza ritorni** (12 dicembre 2026, `fast_exploration_manager.cpp`, parametri in
+    esploratore.yaml): penalita' d'inversione sul primo tratto verso una meta (`inversione.peso` x |v| x
+    (1 - cos angolo) / `inversione.acc` s, il tempo di frenare e ripartire), meta impegnata riconosciuta
+    fra i punti di vista ricampionati entro `impegno.tolleranza` (stesso tipo), prua libera sulle mete di
+    frontiera (`prua.frontiera_libera`, `yawMeta`), fine del giro verso casa (`giro.verso_casa`), giro
+    per zone (`giro.zona_*`), volo continuo (`volo_continuo.*`). cubicle_office, 2-5 run per variante:
+    tenute inversione 2 e tolleranza 1.5 (341 s, 410 m, 28 inversioni contro 347 s, 417 m, 31.5); prua
+    libera, verso casa, zone e volo continuo peggio o uguali (scripts/pagella.py, inversioni.py).
+48. **Imbardata nel cono della velocita' all'arrivo** (12-14 dicembre 2026, `YawTrajOpt`,
+    `cieco.cono`, `cieco.cono_viaggio`): la rotazione verso l'imbardata finale cominciava col drone in
+    moto, la velocita' finiva a 80-140 gradi dalla prua e il controllo cieco dimezzava la traiettoria
+    fino a 0.3 m/s a ogni ripianificazione (3-5 s quasi fermi a ogni meta foto). Ora nella rotazione
+    finale la prua resta entro 60 gradi dalla velocita' e il resto si fa da fermi: la traiettoria
+    d'imbardata puo' durare piu' di quella di posizione (traj_server lo sa fare). 322 s contro 343
+    (3 run contro 4), metri uguali (423 contro 424). Il cono anche in viaggio peggiora (+68 m: la webcam
+    fotografa meno in volo), quindi `cono_viaggio` 0. Isteresi della prua per le foto in volo
+    (`foto_in_volo.margine`): nessun guadagno.
+49. **Nodo della meta** (14 dicembre 2026, `copiaMeta`, `meta.copia`): `next_goal_node_` non prendeva
+    mai imbardata, tipo e guadagno del punto di vista scelto (restavano 0: frontiera, prua a est). Il
+    passaggio in volo sulle mete foto (`foto.vel_passaggio`) non scattava mai, il controllo "meta
+    raggiunta" della FSM confrontava la prua del drone con l'est e i costi dalla meta corrente contavano
+    la rotazione da 0. Corretto; tempo e metri nel rumore (332 s e 438 m contro 327 e 416 senza, 3 run).
+50. **Continuita' del giro** (14 dicembre 2026, `giro.continuita`, di serie 0): la prima meta ancora
+    esistente del giro precedente parte avvantaggiata di tanti secondi; 4 s: 408 m su 2 run, nel rumore.
+51. **Ispezione degli oggetti** (14 dicembre 2026, `include/epic_planner/ispezione.h`,
+    `pianoIspezione`, `ispezione.*`): gli oggetti confermati da `scripts/rileva_oggetti.py` (topic
+    `oggetti`) diventano, in testa a planGlobalPath, un giro di tappe attorno all'oggetto con la prua
+    verso il suo centro (`FastPlannerManager::guarda_attivo_`: imbardata verso il punto, niente
+    rallentamento cieco, quota delle tappe tenuta fino a `ispezione.rialzo` sopra la fascia); sul giro il
+    percorso passa per le prossime `ispezione.avanti` tappe; eventi su `ispezioni`. Una tappa e' passata
+    quando il drone l'ha superata in angolo vicino al cerchio: GCOPTER usa i punti intermedi per i
+    corridoi e non ci passa sopra (col solo controllo a distanza il drone andava avanti e indietro fino
+    al tempo scaduto). La quota di riferimento si prende dove sta il drone: al centro dell'oggetto la
+    mappa del terreno prende l'oggetto per suolo. Parco, 14 dicembre: SUV e utilitaria girati in ~50 s,
+    gemelli digitali (scripts/gemello_digitale.py) a ~1.6-1.9 cm di errore mediano dalla forma vera.
+52. **Due anelli d'ispezione** (14 dicembre 2026, `ispezione.anelli`, `basso_frazione`, `basso_min`,
+    `basso_max`, `alto_angolo`): con la webcam dritta (2560x1440, 54 gradi di campo verticale, 8.6 gradi
+    verso il basso) da un anello solo sopra la cima i fianchi di un'auto si vedevano dall'alto e il tetto
+    di sbieco. Ora un anello basso (0.6 dell'altezza sopra la base, fra 0.7 e 1.1 m, mai sotto il
+    pavimento della fascia) e uno alto (cima vista 25 gradi sotto l'orizzonte), dal piu' vicino alla
+    quota del drone; il secondo riparte dall'angolo dove finisce il primo. Una tappa conta solo entro
+    0.4 m dalla sua quota. Il tetto dell'anello alto e' quello della fascia (piu' `rialzo`), non la quota
+    attuale del drone piu' `rialzo`. `ispezione.vel` 1.0 (era 0.8): a 30 fps le foto restano fitte. Il
+    gemello si costruisce dopo l'atterraggio (l'utente: "salvare tutto il necessario e farlo al momento
+    dell'atterraggio"), quindi finito il giro si riprende subito la mappa.
+53. **Tappe fuori zona** (14 dicembre 2026, `pianoIspezione`): una tappa fuori dalla zona da esplorare (in
+    pianta, 0.3 m di margine) conta come dentro un ostacolo: prima la FSM la provava e la escludeva solo
+    dopo i fallimenti (auto al bordo del parco: tre tappe, giro di 102 s contro 56-64 delle altre). La
+    quota no: l'anello alto sta sopra la zona (3.1 m contro 2.2) e si vola lo stesso.
+54. **Cambio d'anello a spirale e tappe strette** (15 dicembre 2026, `Ispezione::scegli`): fra i due anelli la
+    quota cambia lungo tre passi d'arco (poi l'anello alto prosegue intero). In verticale sul posto i tratti
+    brevi vedevano 0.00 m in pianta e davano traiettorie nulle (parco 1859: due tappe saltate, giro 91 s
+    contro 56); in diagonale su un passo solo (1.9 m di salita su 1.15 m, partendo da 1.05 m) "current
+    position not in corridor" 145 volte, giro scaduto a 150 s (parco 2026-12-15). Una tappa bloccata (o
+    fuori dalla zona) si prova anche 0.5 e 1 m piu' stretta prima di saltarla: saltandole, l'auto al bordo
+    del parco perdeva un terzo del giro (tetto coperto all'83% contro il 97%). Provato senza simulazione
+    (37 tappe: 17 basse, 3 di spirale, anello alto intero; al bordo le tappe a sud passano a 2.65 m).
+55. **Oggetti falsi** (15 dicembre 2026, `Ispezione::aggiorna`): un oggetto che rileva_oggetti.py pubblica con
+    stato `falso` (durante il giro d'ispezione riconosciuto in meno del 30% delle foto che lo inquadrano) lascia
+    il giro subito ("id falso tempo" su `ispezioni`) e non si riprova. Volando col tetto a 5 m un cespuglio preso
+    per un'auto aveva superato le regole di conferma (alto 1.2 m da sopra) ed era stato girato 54 s.
 
 ## Da sapere
 

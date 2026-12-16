@@ -1,0 +1,38 @@
+{
+ "id": 3,
+ "classe": "car",
+ "centro": [
+  -9.077,
+  -11.101,
+  1.322
+ ],
+ "lunghezza_m": 4.984,
+ "larghezza_m": 2.3,
+ "altezza_m": 2.049,
+ "orientamento_gradi": -179.8,
+ "punti": 1863040,
+ "voxel_m": 0.005,
+ "punti_colorati": 0.984,
+ "vertici": 1979048,
+ "triangoli": 79942,
+ "triangoli_con_foto": 72906,
+ "area_m2": 39.224,
+ "area_con_foto_m2": 33.827,
+ "impronta_mediana_mm": 2.25,
+ "foto_usate": 229,
+ "texture": 1,
+ "triangoli_dettaglio": 3949911,
+ "suolo_tolto": true,
+ "stato_in_volo": "ispezionato",
+ "viste_in_volo": 191,
+ "fedelta": {
+  "modello": "suv",
+  "distanza_mediana_cm": 0.96,
+  "distanza_p90_cm": 2.5,
+  "distanza_p95_cm": 2.81,
+  "vertici_entro_1cm": 0.509,
+  "vertici_entro_2cm": 0.774,
+  "forma_vera_coperta_entro_2cm": 0.495,
+  "forma_vera_coperta_entro_5cm": 0.712
+ }
+}
