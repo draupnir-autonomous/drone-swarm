@@ -58,3 +58,8 @@ addestramento/dati/
 # (tools/esporta_yolo.sh) ---
 /modelli_oggetti/*
 !/modelli_oggetti/yolo11n.onnx
+
+# --- mondi generati: si rifanno in pochi secondi (galleria: python3 ros2_ws/scripts/mondo_galleria.py, 41 MB di
+# mesh e texture; il generatore e' deterministico, stesso seme -> stessi difetti) ---
+/ros2_ws/src/c2x_worlds/worlds/galleria/
+/ros2_ws/src/c2x_worlds/worlds/galleria.sdf

@@ -78,3 +78,8 @@ shapely (BSD) per le geometrie 2D.
   un quarto dell'altezza ha punti (punti radi allineati facevano pareti di 9 m); scipy di sistema non si importa
   (numpy 2 in ~/.local). Le pareti "diagonali" di cubicle_office sono scalette di blocchi 0.8 x 0.2: il modello
   le rende a gradini, come sono.
+- 16-19 dicembre 2026, R2 avviata: `mondo_galleria.py` (galleria 60 x 6 x 5 m con 5 difetti, 2 nicchie, giunti,
+  fessure, luci; verita' in worlds/galleria/verita.json; collisione in STL: con l'OBJ Gazebo andava in crash) e
+  `galleria.py` (sviluppata, difetti, sezioni, convergenze, volumi, confronto col vero). Sulla nuvola sintetica con
+  1 cm di rumore ritrova tutti i difetti (posizione entro 0.3 m, ampiezza entro 1.5 cm) e le nicchie. Manca il volo
+  vero nella galleria simulata. IfcOpenShell (0.9) valida gli IFC di rilievo.py senza errori.

@@ -102,6 +102,10 @@ TARATI = {
     # Parco 31x31 m (make_parco.py): in fila lungo y=-5.5 fra marciapiede e prato, 3 m
     # di passo; distanze vere dall'ostacolo piu' vicino 2.5, 3.1, 3.2, 2.7, 2.6, 1.3 m.
     'parco': (['-13,-5.5', '-10,-5.5', '-7,-5.5', '-4,-5.5', '-1,-5.5', '2,-5.5'], (-15.5, -15.5, 15.5, 15.5, 2.2)),
+    # Galleria in costruzione 60 x 6 x 5 m (mondo_galleria.py, 16 dicembre 2026, rilievi R2): partenze sull'asse
+    # dopo l'imbocco; la zona finisce 0.5 m dentro l'imbocco (fuori i raggi verso il cielo non chiuderebbero mai
+    # l'esplorazione) e arriva in chiave (5 m): per volare piu' su MAX_FLIGHT_Z.
+    'galleria': (['3,0', '6,0', '9,0', '12,0', '3,1.5', '3,-1.5'], (0.5, -3.3, 59.5, 3.3, 5.1)),
 }
 
 

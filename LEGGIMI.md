@@ -265,6 +265,18 @@ rigioca la registrazione nella stessa catena di bordo (`esplorazione.launch.py p
 (`--solo_rigioco`, `--solo_post`, `--velocita`; `FASTLIO_PARAMETRI` per provare altre impostazioni della stima).
 `scripts/confronta_voli.py <run> <run>_pc` confronta foto (anche byte per byte), pose, scansioni, mappe e gemelli.
 
+**Rilievi: dalla nuvola al modello** (16-19 dicembre 2026, `PIANO_RILIEVI.md`): l'output dei servizi "scan to BIM"
+per cantieri, gallerie, industrie e dighe, fatto sul PC dopo il volo.
+- `scripts/rilievo.py <run>` (strutture ed edifici): pareti, pilastri, pavimento e soffitto come OGGETTI con misure,
+  quantita' e scostamento dalla nuvola in `rilievo/modello.ifc` (IFC4: lo aprono Revit e i visori BIM; lo stesso
+  colorato per scostamento in `modello_scostamenti.ifc`), pianta in `pianta.dxf`, mappa degli scostamenti,
+  `computo.csv` e `rapporto.md`; in simulazione anche il confronto con la geometria vera (`confronto_verita.png`).
+  Lo spessore delle pareti viste da un lato solo e' dedotto, e il modello lo dice.
+- Gallerie: `scripts/mondo_galleria.py` genera il mondo `galleria` (60 m in costruzione con difetti noti; NON e'
+  in git, va generato prima di volarci: 2 s); `scripts/galleria.py <run>` fa la sviluppata degli scostamenti dalla
+  sagoma di progetto, sovrascavi e sottoscavi con progressiva e volumi, sezioni (DXF, PNG, CSV) e convergenze, in
+  `<run>/galleria/`.
+
 Ogni run si archivia da sola in `risultati_prova/<data>_<ora>_<mondo>_...` (in git solo i
 riassunti testuali). Le run lunghe vanno staccate con `setsid nohup`; prima di un `git pull`
 nessuna simulazione deve essere in corso.
