@@ -136,7 +136,10 @@ fi   # fine del rigioco (saltato con --solo_post)
 
 echo "=== 2. Post-produzione: superficie della mappa, come in missione ==="
 # La superficie su cui superficie_texture.py stende le foto e' quella di ricostruisci_mappa.py in
-# rel_mappa3d_1_1/mappa_realistica.ply (in missione la fa run_multi dopo il volo; con RAFFINA quella raffinata).
+# rel_mappa3d_1_1/mappa_realistica.ply (in missione la fa run_multi dopo il volo; con RAFFINA quella raffinata),
+# con accanto le pose delle foto della stessa cartella, pose_fotogrammi.json (con RAFFINA quelle raffinate:
+# ricostruisci_mappa.superficie_e_pose). Come in run_multi, con RAFFINA la superficie del rigioco resta in
+# mappa_realistica_volo.ply: e' nella terna di grezzi/, per la vista libera di gemelli e nuvola.
 T2=$(date +%s)
 MIN_CONTEGGIO=$([ "$V_odom_source" = lio ] && echo 1 || echo 2)
 G="$USCITA/grezzi"
@@ -155,8 +158,10 @@ if [ "$V_raffina" = 1 ] && [ -f "$G/scansioni.npz" ]; then
   fi
 fi
 mkdir -p "$USCITA/rel_mappa3d_1_1"
+rm -f "$USCITA/rel_mappa3d_1_1/mappa_realistica_volo.ply"   # di un --solo_post precedente
 cp "$MAPPA"/anteprima_*.png "$MAPPA/mappa_realistica.ply" "$MAPPA/nuvola_colorata.ply" "$USCITA/rel_mappa3d_1_1/" 2>/dev/null
 cp "$MAPPA/fotogrammi/pose.json" "$USCITA/rel_mappa3d_1_1/pose_fotogrammi.json" 2>/dev/null
+[ "$MAPPA" != "$G" ] && cp "$G/mappa_realistica.ply" "$USCITA/rel_mappa3d_1_1/mappa_realistica_volo.ply" 2>/dev/null
 grep "^\[ricostruisci\] \(superficie\|colore\)" "$LOG/ricostruisci.log" | sed 's/^/    /'
 echo "    superficie: $(( $(date +%s) - T2 )) s" | tee -a "$LOG/dal_volo.txt"
 

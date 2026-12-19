@@ -3,7 +3,8 @@
 raccolto dal lidar ... la post-produzione verra' fatta su questo computer a piena potenza").
 
 Tutti i punti delle scansioni del lidar (grezzi/scansioni.npz: ogni scansione, a SCANSIONI_VOXEL=0 tutti i
-punti grezzi) e tutte le foto (grezzi/fotogrammi/pose.json). Per ogni foto, sulla scheda video:
+punti grezzi) e tutte le foto (grezzi/fotogrammi/pose.json), tranne quelle con la posa sbagliata
+(controllo_pose.py, 19 dicembre 2026). Per ogni foto, sulla scheda video:
   1. JPEG decodificato da nvJPEG (torchvision.io.decode_jpeg su CUDA);
   2. solo i punti delle celle da 2 m a meno di --max_dist dalla telecamera (griglia fatta una volta);
   3. proiezione, e vista libera con uno z-buffer fatto dai punti stessi a 1/--zbuf della risoluzione (il
@@ -27,6 +28,7 @@ import torch
 from torchvision.io import decode_jpeg
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from controllo_pose import scartate  # noqa: E402
 from eliche import maschera_eliche  # noqa: E402
 
 
@@ -63,7 +65,10 @@ def main():
     tele = dati.get('telecamera', {})
     if not tele.get('reale', False) and 'odom_ritardo' not in tele:
         sys.exit('[colora_gpu] pose registrate prima dell\'11 dicembre 2026: correggerle prima (pose_allo_scatto)')
-    info = dati['fotogrammi']
+    # via le foto con la posa sbagliata: il file di controllo_pose.py (mappe_finali.py lo fa prima con la stima di
+    # PX4; questo Python non ha pyulog e da solo ripiegherebbe sul percorso del lidar)
+    via = scartate(run)
+    info = [f for f in dati['fotogrammi'] if f['file'] not in via]
     print(f'[colora_gpu] {N} punti, {len(info)} foto ({time.time() - t0:.0f} s)', flush=True)
     # griglia di celle: per ogni foto solo i punti delle celle vicine
     cella = np.floor(xyz / a.cella).astype(np.int64)

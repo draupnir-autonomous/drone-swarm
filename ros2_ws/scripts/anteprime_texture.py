@@ -7,7 +7,6 @@ Uso: anteprime_texture.py <cartella_run> <foto,foto,...> [--uscita <cartella>]
 Esce in <run>/postproduzione/superficie_texture/anteprime/ (confronto.jpg e le immagini singole).
 """
 import argparse
-import json
 import os
 import sys
 
@@ -18,10 +17,10 @@ from PIL import Image, ImageDraw
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
-from ricostruisci_mappa import pose_allo_scatto  # noqa: E402
+from ricostruisci_mappa import pose_allo_scatto, superficie_e_pose  # noqa: E402
 
 
-def renderer(w, h, run, cosa):
+def renderer(w, h, run, cosa, superficie):
     r = rendering.OffscreenRenderer(w, h)
     r.scene.set_background([0.84, 0.89, 0.95, 1.0])
     if cosa == 'texture':
@@ -31,7 +30,7 @@ def renderer(w, h, run, cosa):
             m.shader = 'defaultUnlit'
         r.scene.add_model('superficie', modello)
     else:
-        mesh = o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
+        mesh = o3d.io.read_triangle_mesh(superficie)
         # i colori dei vertici il renderer li prende come lineari: senza questo escono sbiaditi
         mesh.vertex_colors = o3d.utility.Vector3dVector(np.asarray(mesh.vertex_colors) ** 2.2)
         m = rendering.MaterialRecord()
@@ -69,13 +68,15 @@ def main():
     uscita = a.uscita or os.path.join(run, 'postproduzione', 'superficie_texture', 'anteprime')
     os.makedirs(uscita, exist_ok=True)
     scelte = [int(x) for x in a.foto.split(',')]
-    dati = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))
+    # foto dalla loro posa nella terna della superficie, la stessa che ha usato superficie_texture.py (con
+    # RAFFINA=1 le pose raffinate: ricostruisci_mappa.superficie_e_pose)
+    superficie, dati, _ = superficie_e_pose(run)
     info, _ = pose_allo_scatto(dati['fotogrammi'], dati.get('telecamera'))
     W, H = info[0]['w'] // 2, info[0]['h'] // 2
     # Tutti i renderer creati prima e mai distrutti fino all'uscita: Open3D 0.20 si ferma
     # ("destroying MaterialInstance ... still in use") se se ne distrugge uno e se ne crea un altro.
-    foto_r = {c: renderer(W, H, run, c) for c in ('vertici', 'texture')}
-    insieme_r = {c: renderer(1920, 1080, run, c) for c in ('vertici', 'texture')}
+    foto_r = {c: renderer(W, H, run, c, superficie) for c in ('vertici', 'texture')}
+    insieme_r = {c: renderer(1920, 1080, run, c, superficie) for c in ('vertici', 'texture')}
     righe = []
     for k in scelte:
         f = info[k]
@@ -87,7 +88,7 @@ def main():
         for nome, im in zip(('foto', 'vertici', 'texture'), imm):
             Image.fromarray(im).save(os.path.join(uscita, f'f{k}_{nome}.png'))
         righe.append((k, imm))
-    V = np.asarray(o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply')).vertices)
+    V = np.asarray(o3d.io.read_triangle_mesh(superficie).vertices)
     centro = np.median(V, 0)
     for c, r in insieme_r.items():
         r.setup_camera(50.0, centro, centro + np.array([-14.0, -18.0, 12.0]), np.array([0, 0, 1.0]))

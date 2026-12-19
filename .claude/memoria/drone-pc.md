@@ -27,12 +27,10 @@ risultati", senza scartare foto ne' punti del lidar. Piano in PIANO_DRONE_PC.md 
   l'errore di 60 cm che il bordo aveva a 141.7 s). 25 foto in meno all'inizio (FAST-LIO si inizializza).
   Verita' di posizione dal .ulg: vehicle_local_position_groundtruth e' gia' nel mondo (x nord = y mondo),
   solo la quota ha uno scarto (+0.24 m dal primo campione).
-- In sospeso con l'utente: SSD per la Jetson, rete al campo, Tailscale sulla Jetson. gsplat (Gaussian splatting,
-  Apache 2.0) per texture di mappa e gemelli: scaricato col permesso il 16 dic (gsplat 1.5.3,
-  nvidia-cuda-nvcc-cu12 12.9.86, cccl in ~/.venv/drone_rl) ma NON si compila: il pacchetto nvcc di PyPI ha solo
-  ptxas/nvvm e i gsplat precompilati sono per Python 3.10 / torch <= 2.4. Serve nvcc da altrove (conda-forge
-  cuda-nvcc o toolkit CUDA 12.8 nella home): nuovo download, da chiedere. Moving Atoms (YC 2026, scan to BIM)
-  e' diventato l'obiettivo dei rilievi: [[rilievi]].
+- In sospeso con l'utente: SSD per la Jetson, rete al campo, Tailscale sulla Jetson. gsplat 1.5.3 COMPILATO il 19
+  dic con nvcc 12.8 di conda-forge (micromamba, ~/.local/opt/cuda-nvcc; il pacchetto nvcc di PyPI non ha nvcc):
+  CUDA_HOME, CPATH con le intestazioni nvidia del venv, TORCH_CUDA_ARCH_LIST=12.0 (ricetta in CONSEGNE). Moving
+  Atoms e' diventato l'obiettivo dei rilievi: [[rilievi]].
 
 **Why:** il drone vero (Jetson) non ha la potenza per mappe e gemelli; il volo non deve dipendere dal
 collegamento.

@@ -1,0 +1,19 @@
+{
+ "nome": "galleria",
+ "origine": "/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/galleria.sdf",
+ "droni": 1,
+ "tarato": true,
+ "zona": [
+  0.5,
+  -3.3,
+  59.5,
+  3.3
+ ],
+ "quota_zona": 5.1,
+ "partenze": [
+  "3.000,0.000,0.227,0,0,0.0000"
+ ],
+ "avvisi": [],
+ "sdf": "/tmp/c2x_run_multi_s1/mondo/galleria.sdf",
+ "config": "/tmp/c2x_run_multi_s1/mondo/config.yaml"
+}

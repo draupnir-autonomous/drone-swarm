@@ -43,7 +43,8 @@ import superficie_texture as st  # noqa: E402
 from superficie_texture import atlante_celle  # noqa: E402
 from oggetti import _gruppi, classe_modello  # noqa: E402
 from postproduzione import colora_punti  # noqa: E402
-from ricostruisci_mappa import maschera_eliche, pose_allo_scatto  # noqa: E402
+from controllo_pose import scartate  # noqa: E402
+from ricostruisci_mappa import maschera_eliche, pose_allo_scatto, superficie_del_volo  # noqa: E402
 
 
 def vicini(dati, domande):
@@ -248,8 +249,10 @@ def per_texture(mesh, cm2_per_triangolo=4.0):
 
 
 def scena_per_foto(run, mesh, centro, meta_lati, margine):
-    """Superficie della run senza la vecchia versione dell'oggetto, piu' il gemello: per la vista libera."""
-    amb = o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
+    """Superficie della run senza la vecchia versione dell'oggetto, piu' il gemello: per la vista libera.
+    Quella del volo (16 dicembre 2026): gemello e foto sono nella terna dei dati grezzi del volo, mentre con
+    RAFFINA=1 la superficie principale e' raffinata (ricostruisci_mappa.superficie_del_volo)."""
+    amb = o3d.io.read_triangle_mesh(superficie_del_volo(run))
     V = np.asarray(amb.vertices)
     T = np.asarray(amb.triangles)
     lo, hi = centro - meta_lati - margine, centro + meta_lati + margine
@@ -475,6 +478,9 @@ def texture(run, mesh, scena, uscita, texel, lato, max_dist, angolo_max, colori_
             os.remove(os.path.join(uscita, vecchia))
     dati = json.load(open(os.path.join(grezzi, 'fotogrammi', 'pose.json')))
     tele = dati.get('telecamera', {})
+    # via le foto con la posa sbagliata (controllo_pose.py, 19 dicembre 2026), anche le loro a infrarossi
+    via = scartate(run)
+    dati['fotogrammi'] = [f for f in dati['fotogrammi'] if f['file'] not in via]
     info, _ = pose_allo_scatto(dati['fotogrammi'], dati.get('telecamera'))
     info, raffinate = applica_pose(info, pose_raffinate)
     escluse = foto_escluse(info, ident, escludi_ogni, dirada)

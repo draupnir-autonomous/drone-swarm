@@ -11,10 +11,11 @@ fa in <run>/postproduzione/:
                         (scripts/visore_mappa.html; da un server: python3 -m http.server)
 COLORI: un punto prende la media dei fotogrammi che lo inquadrano con la vista libera (raggio
 dalla telecamera contro la superficie ricostruita dal volo, rel_mappa3d_1_1/mappa_realistica.ply,
-con la tolleranza di ricostruisci_mappa.py), pesata con l'inverso del quadrato della distanza e con
-la distanza dal centro dell'immagine (i bordi di un grandangolo sono i meno affidabili). Niente
-pale delle eliche (maschera_eliche). In ricostruisci_mappa.py si colorano i vertici della superficie
-(~0.6 milioni); qui tutti i punti (14.5 milioni in cubicle_office).
+con RAFFINA=1 mappa_realistica_volo.ply; con la tolleranza di ricostruisci_mappa.py), pesata con
+l'inverso del quadrato della distanza e con la distanza dal centro dell'immagine (i bordi di un
+grandangolo sono i meno affidabili). Niente pale delle eliche (maschera_eliche). In
+ricostruisci_mappa.py si colorano i vertici della superficie (~0.6 milioni); qui tutti i punti
+(14.5 milioni in cubicle_office).
 
 Uso: postproduzione.py <cartella_run> [--max_dist 8] [--punti_visore 4000000]
 """
@@ -29,7 +30,8 @@ import open3d as o3d
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto  # noqa: E402
+from controllo_pose import scartate  # noqa: E402
+from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto, superficie_del_volo  # noqa: E402
 
 
 def scrivi_ply(percorso, xyz, rgb, foto):
@@ -54,13 +56,15 @@ def colora_punti(xyz, run, max_dist, eliche=True, cartella_foto=None, superficie
     del gemello basta (a 1.5 m un pixel intero e' 1 mm, i punti stanno a 2-5 mm).
     cartella_foto: fotogrammi e pose.json (di serie <run>/grezzi/fotogrammi; per una nuvola raffinata
     <run>/grezzi/raffinata/fotogrammi, con le pose corrette); superficie: la superficie per la vista
-    libera (di serie quella del volo, rel_mappa3d_1_1/mappa_realistica.ply)."""
+    libera (di serie quella del volo, nella terna dei punti e delle pose di grezzi/:
+    ricostruisci_mappa.superficie_del_volo; con RAFFINA=1 la principale e' raffinata, 16 dicembre 2026)."""
     cartella_foto = cartella_foto or os.path.join(run, 'grezzi', 'fotogrammi')
     dati = json.load(open(os.path.join(cartella_foto, 'pose.json')))
-    info, tele = dati['fotogrammi'], dati.get('telecamera', {})
+    via = scartate(run)                        # foto con la posa sbagliata (controllo_pose.py)
+    info, tele = [f for f in dati['fotogrammi'] if f['file'] not in via], dati.get('telecamera', {})
     info, _ = pose_allo_scatto(dirada_ispezione(info, dirada), dati.get('telecamera'))
     eliche = eliche and not tele.get('reale', False)
-    mesh = o3d.io.read_triangle_mesh(superficie or os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
+    mesh = o3d.io.read_triangle_mesh(superficie or superficie_del_volo(run))
     scena = o3d.t.geometry.RaycastingScene()
     scena.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
     somma = np.zeros((len(xyz), 3), np.float32)

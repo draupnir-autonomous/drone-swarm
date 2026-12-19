@@ -1,0 +1,29 @@
+# Rilievo della galleria (2026-12-19_1055_galleria_lio_v1.5_s1)
+
+- 5887204 punti del rivestimento; sviluppata a 5 cm coperta al 92.5%; scostamento mediano dalla sagoma 1.11 cm.
+- Volumi: sovrascavo 11.087 m3, sottoscavo 5.699 m3.
+- 24 zone oltre +-4 cm (difetti.csv); 60 sezioni ogni 1 m (sezioni.csv, sezioni.dxf).
+  - R1 sovrascavo alla progressiva 13.48 m, rene destra: +20.4 cm, 9.523 m2, 0.9241 m3
+  - R2 nicchia alla progressiva 20.33 m, piedritto destro: +82.3 cm, 3.038 m2, 2.1967 m3
+  - R3 sovrascavo alla progressiva 23.12 m, piedritto sinistro: +4.9 cm, 0.238 m2, 0.0103 m3
+  - R4 sovrascavo alla progressiva 24.03 m, piedritto sinistro: +5.0 cm, 0.408 m2, 0.0174 m3
+  - R5 sottoscavo alla progressiva 27.23 m, chiave: -14.1 cm, 3.715 m2, -0.2861 m3
+  - R6 sovrascavo alla progressiva 38.93 m, piedritto sinistro: +14.0 cm, 6.445 m2, 0.4637 m3
+  - R7 nicchia alla progressiva 42.43 m, piedritto sinistro: +83.5 cm, 3.075 m2, 2.3164 m3
+  - R8 sottoscavo alla progressiva 43.18 m, rene destra: -4.9 cm, 0.25 m2, -0.0107 m3
+  - R9 sottoscavo alla progressiva 44.83 m, piedritto destro: -5.3 cm, 0.228 m2, -0.0106 m3
+  - R10 sottoscavo alla progressiva 46.78 m, piedritto sinistro: -19.6 cm, 3.638 m2, -0.1848 m3
+  - R11 sottoscavo alla progressiva 47.38 m, piedritto sinistro: -19.4 cm, 0.168 m2, -0.0144 m3
+  - R12 sottoscavo alla progressiva 47.78 m, piedritto destro: -9.2 cm, 19.413 m2, -1.1208 m3
+  - R13 sottoscavo alla progressiva 51.53 m, rene destra: -5.5 cm, 0.395 m2, -0.0187 m3
+  - R14 sottoscavo alla progressiva 51.88 m, piedritto destro: -5.7 cm, 0.493 m2, -0.0235 m3
+  - R15 sovrascavo alla progressiva 53.53 m, rene sinistra: +5.4 cm, 0.3 m2, 0.0131 m3
+  - R16 sovrascavo alla progressiva 53.62 m, piedritto sinistro: +5.0 cm, 1.178 m2, 0.0509 m3
+  - R17 sovrascavo alla progressiva 54.62 m, piedritto sinistro: +5.1 cm, 0.163 m2, 0.0073 m3
+  - R18 sottoscavo alla progressiva 55.23 m, rene destra: -5.5 cm, 0.668 m2, -0.0319 m3
+  - R19 sottoscavo alla progressiva 55.68 m, rene destra: -4.8 cm, 0.295 m2, -0.0126 m3
+  - R20 sottoscavo alla progressiva 57.83 m, piedritto destro: -5.1 cm, 0.343 m2, -0.0162 m3
+  - R21 sovrascavo alla progressiva 58.48 m, rene sinistra: +5.5 cm, 0.365 m2, 0.016 m3
+  - R22 sovrascavo alla progressiva 58.48 m, rene sinistra: +5.3 cm, 0.353 m2, 0.0155 m3
+  - R23 sovrascavo alla progressiva 58.53 m, piedritto sinistro: +7.0 cm, 6.8 m2, 0.3161 m3
+  - R24 sottoscavo alla progressiva 58.93 m, piedritto destro: -6.3 cm, 0.89 m2, -0.045 m3

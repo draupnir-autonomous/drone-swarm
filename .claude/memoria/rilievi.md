@@ -20,14 +20,16 @@ dighe". Piano con fasi R1-R6 e criteri: PIANO_RILIEVI.md.
   (normali orientate con 'direzioni' di punti.npz = sensore - punto); spessore da due facce, dalla testata o
   dedotto (min misurato ricorrente, <= 25 cm). cubicle_office 1116: impronta vera ritrovata 89.4% dove visto,
   modello giusto 79.7%, spessore -1.2 cm, 99.0% dei punti entro 5 cm, 91.3% entro 2.5 cm, 37 s.
-- R2 (galleria, 16-19 dic): mondo_galleria.py (mondo generato, NON in git: rigenerarlo) + galleria.py
-  (sviluppata, difetti, sezioni, convergenze, volumi). Sulla nuvola sintetica ritrova tutti i difetti veri; il volo
-  nella galleria non e' ancora riuscito (vedi CONSEGNE).
+- R2 (galleria, 16-19 dic): mondo_galleria.py (mondo generato, NON in git: rigenerarlo) + galleria.py +
+  sviluppata_foto.py (GPU). Volo nella galleria liscia: FAST-LIO perde l'asse, il drone esce e vola via (controllo
+  di salute muto). Con rugosita' e impianti (run 2026-12-19_1055): stima entro 3-7 cm, 5/5 difetti ritrovati, nicchie
+  2/2. Quote riferite al pavimento (deriva in quota della nuvola fino a -8.6 cm). Texture del rivestimento nelle
+  foto: corretta (materiali PBR) ma non ancora verificata in volo; la chiave quasi mai fotografata.
 - Lezioni: normali a 8 cm di raggio (a 6 cm il rumore dava direzioni finte a +-9 gradi); una faccia vale solo
   dove almeno un quarto dell'altezza ha punti (punti radi allineati facevano pareti di 9 m); le pareti
   "diagonali" di cubicle_office sono scalette di blocchi 0.8 x 0.2; le pareti doppie del mondo sono 40 cm (e 60
   con l'intercapedine, che il lidar non vede). Gazebo: collisioni da mesh solo in STL (OBJ senza materiale ->
-  segfault in DART/ODE). Librerie in ~/.local: ifcopenshell, ezdxf, shapely (pip --user --break-system-packages).
+  segfault in DART/ODE); texture delle mesh solo come materiale PBR nell'SDF (dal .mtl usciva bianco). Librerie in ~/.local: ifcopenshell, ezdxf, shapely (pip --user --break-system-packages).
 
 **Why:** e' lo scopo commerciale del drone (vedi anche [[drone-pc]]: il PC fa la post-produzione).
 **How to apply:** proporre lavoro seguendo le fasi di PIANO_RILIEVI.md; misurare sempre contro la verita'

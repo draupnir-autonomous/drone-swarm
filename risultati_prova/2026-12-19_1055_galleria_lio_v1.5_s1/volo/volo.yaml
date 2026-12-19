@@ -1,0 +1,17 @@
+# Registrazione completa del volo (run_multi_exploration.sh BAG_COMPLETO=1): cio' che serve a
+# scripts/dal_volo.sh per rifare sul PC stima, foto con le loro pose, mappe e gemelli.
+inizio: "2026-12-19_1055"
+mondo: "galleria"
+spawn_poses: "3.000,0.000,0.227,0.0000;"
+odom_source: "lio"
+tempo_sim: 1
+fastlio_parametri: ""
+pavimento_piatto: 0
+max_flight_z: 3.5
+foto_tutte: 1
+ir: 0
+scansioni: 1
+scansioni_voxel: "0"
+raffina: 1
+oggetti: ""
+camera_jpeg: "/drone_1/camera/image/compressed"

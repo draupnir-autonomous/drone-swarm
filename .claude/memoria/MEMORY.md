@@ -11,5 +11,5 @@
 - [Verifiche del collaudo facoltative](verifiche-facoltative.md) — 22 nov: una fase di verifica che blocca il volo va spiegata e, se c'e' un ripiego automatico, resa facoltativa
 - [Simulazioni lanciate dall'utente](simulazioni-dell-utente.md) — 10 dic: l'utente lancia missioni da un terminale esterno; controllare in un comando a parte prima di lanciare, il preflight chiude anche una sessione finita ma aperta
 - [Mappe dopo il volo](postproduzione-mappe.md) — 10 dic: post-produzione, CloudCompare + VirtualGL per il desktop remoto, LingBot-Map valutato (in attesa del si'), voxel 0.5 cm, mondi senza texture, sfasamento foto-posa
-- [Drone raccoglie, PC produce](drone-pc.md) — 15 dic: BAG_COMPLETO, comprimi_camera, dal_volo.sh, confronta_voli; profilo Fast DDS nel rigioco; SSD/rete/Tailscale in sospeso; gsplat installato ma senza nvcc
-- [Rilievi: scan to BIM](rilievi.md) — 16-19 dic: cantieri, gallerie, industrie, dighe come Moving Atoms; PIANO_RILIEVI.md, rilievo.py (R1, IFC valido), galleria (R2), collisioni STL
+- [Drone raccoglie, PC produce](drone-pc.md) — 15 dic: BAG_COMPLETO, comprimi_camera, dal_volo.sh, confronta_voli; profilo Fast DDS nel rigioco; SSD/rete/Tailscale in sospeso; gsplat compilato (nvcc da conda-forge)
+- [Rilievi: scan to BIM](rilievi.md) — 16-19 dic: cantieri, gallerie, industrie, dighe come Moving Atoms; PIANO_RILIEVI.md, rilievo.py (R1, IFC valido), galleria R2 (5/5 difetti; galleria liscia = FAST-LIO perso), STL e PBR in Gazebo

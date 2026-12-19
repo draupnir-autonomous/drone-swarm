@@ -197,6 +197,42 @@ def pose_allo_scatto(info, tele, ritardo=None):
     return nuovi, ritardo
 
 
+def superficie_e_pose(run):
+    """Superficie della mappa di una run archiviata e pose delle foto NELLA SUA TERNA (16 dicembre 2026).
+    Con RAFFINA=1 la superficie principale, rel_mappa3d_1_1/mappa_realistica.ply, e' quella raffinata
+    (raffina_mappa.py sposta scansioni e foto con la stessa correzione nel tempo), ma grezzi/fotogrammi/pose.json
+    ha le pose del volo: superficie_texture.py stendeva le foto con quelle e ogni foto finiva spostata della
+    correzione del suo istante (parco 1345: texture spostata di 2.7 cm in mediana sulla superficie, 5.9 al
+    95%; sull'auto ispezionata ruota doppia, 1-1.5 dB in meno contro le foto). Le pose della superficie sono
+    quelle archiviate accanto a lei, rel_mappa3d_1_1/pose_fotogrammi.json, che run_multi_exploration.sh e
+    dal_volo.sh copiano dalla stessa cartella della superficie (raffinata o del volo); le foto restano in
+    grezzi/fotogrammi/. Superficie raffinata (c'e' mappa_realistica_volo.ply) ma pose accanto del volo: la
+    superficie del volo con le pose del volo.
+    Ritorna (percorso della superficie, contenuto del pose.json, 'raffinate' o 'del volo')."""
+    cartella = os.path.join(run, 'rel_mappa3d_1_1')
+    accanto = os.path.join(cartella, 'pose_fotogrammi.json')
+    if os.path.exists(accanto):
+        dati = json.load(open(accanto))
+        if 'raffinata' in dati:
+            return os.path.join(cartella, 'mappa_realistica.ply'), dati, 'raffinate'
+    dati = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))
+    volo = os.path.join(cartella, 'mappa_realistica_volo.ply')
+    if os.path.exists(volo):
+        print('[ricostruisci] ATTENZIONE: superficie raffinata senza le pose raffinate delle foto accanto: '
+              'uso quella del volo (mappa_realistica_volo.ply)', flush=True)
+        return volo, dati, 'del volo'
+    return os.path.join(cartella, 'mappa_realistica.ply'), dati, 'del volo'
+
+
+def superficie_del_volo(run):
+    """La superficie nella terna dei dati grezzi del volo (grezzi/: punti, scansioni e pose delle foto), per la
+    vista libera di chi lavora su quelli (postproduzione.colora_punti, gemello_digitale.py): con RAFFINA=1 e'
+    mappa_realistica_volo.ply, perche' la principale e' raffinata (vedi superficie_e_pose)."""
+    cartella = os.path.join(run, 'rel_mappa3d_1_1')
+    volo = os.path.join(cartella, 'mappa_realistica_volo.ply')
+    return volo if os.path.exists(volo) else os.path.join(cartella, 'mappa_realistica.ply')
+
+
 def colora(mesh, cartella, max_dist, max_fotogrammi, eliche=True, correzioni=None):
     # Senza fotogrammi (registra_mappa.py di serie non salva piu' la telecamera)
     # la superficie resta grigia.

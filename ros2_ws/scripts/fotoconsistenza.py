@@ -21,6 +21,7 @@ from PIL import Image
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
+from controllo_pose import scartate  # noqa: E402
 from disegno_esatto import Disegno  # noqa: E402
 from ricostruisci_mappa import pose_allo_scatto  # noqa: E402
 
@@ -52,7 +53,10 @@ def main():
     run = a.run.rstrip('/')
     cartella = a.cartella or glob.glob(os.path.join(run, 'gemelli', f'{a.oggetto:02d}_*'))[0]
     dati = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))
-    info, _ = pose_allo_scatto(dati['fotogrammi'], dati.get('telecamera'))
+    # le stesse foto del gemello (gemello_digitale.texture): via quelle con la posa sbagliata, cosi' le escluse
+    # (una ogni N fra quelle d'ispezione) restano le stesse
+    via = scartate(run)
+    info, _ = pose_allo_scatto([f for f in dati['fotogrammi'] if f['file'] not in via], dati.get('telecamera'))
     if a.pose_raffinate:
         from gemello_digitale import applica_pose
         info, _ = applica_pose(info, a.pose_raffinate.replace('{cartella}', cartella))

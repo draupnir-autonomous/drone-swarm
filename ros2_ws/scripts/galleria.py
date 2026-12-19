@@ -35,6 +35,7 @@ from PIL import Image, ImageDraw, ImageFont
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 from rilievo_dxf import Dxf  # noqa: E402
+from rilievo_ifc import Ifc  # noqa: E402
 
 CELLA = 0.05            # m, griglia della sviluppata (progressiva x ascissa s)
 
@@ -137,8 +138,12 @@ def main():
     ap.add_argument('--sagoma', default=None, help='json con "sagoma" (e "lunghezza"); di serie il verita.json del mondo')
     ap.add_argument('--punti', default=None)
     ap.add_argument('--passo', type=float, default=1.0)
-    ap.add_argument('--soglia', type=float, default=0.03, help='m: scostamento oltre il quale c\'e\' un difetto')
-    ap.add_argument('--area_min', type=float, default=0.10)
+    ap.add_argument('--soglia', type=float, default=0.04, help='m: scostamento oltre il quale c\'e\' un difetto')
+    ap.add_argument('--area_min', type=float, default=0.15)
+    ap.add_argument('--riferimento', choices=('pavimento', 'nessuno'), default='pavimento',
+                    help='quote riferite al piano di calpestio di progetto (corregge la deriva in quota)')
+    ap.add_argument('--impianti', type=float, default=0.20,
+                    help='m: celle piu\' dentro della sagoma sono impianti (condotte, passerelle), non sottoscavi')
     ap.add_argument('--uscita', default=None)
     a = ap.parse_args()
     run = a.run.rstrip('/')
@@ -166,6 +171,26 @@ def main():
         if p is None:
             sys.exit('[galleria] nessuna nuvola: grezzi/punti.npz o --punti')
         C = np.load(p)['centri'].astype(np.float64)
+    # QUOTE RIFERITE AL PIANO DI CALPESTIO (19 dicembre 2026): nella galleria 1055 tutta la nuvola scendeva lungo
+    # l'asse (pavimento da -2.4 a -8.6 cm, chiave da -3 a -9: deriva in quota di FAST-LIO) e la volta sembrava
+    # tutta in sottoscavo. Senza capisaldi il riferimento e' il pavimento, a quota di progetto 0: per ogni metro
+    # di galleria la sua quota mediana (punti a meno di 1 m dai piedritti esclusi) si toglie a tutti i punti.
+    correzione = None
+    if a.riferimento == 'pavimento':
+        pav = (np.abs(C[:, 1]) < sag.R - 1.0) & (C[:, 2] > -0.3) & (C[:, 2] < 0.15)
+        passi = np.arange(0.5, (L or C[:, 0].max()), 1.0)
+        quote = np.array([np.median(C[pav & (np.abs(C[:, 0] - xk) < 0.5), 2]) if (pav & (np.abs(C[:, 0] - xk) < 0.5)).sum() > 200
+                          else np.nan for xk in passi])
+        buone = ~np.isnan(quote)
+        if buone.sum() >= 3:
+            quote = np.interp(passi, passi[buone], quote[buone])
+            quote = np.array([np.median(quote[max(0, i - 2):i + 3]) for i in range(len(quote))])   # mediana mobile
+            C[:, 2] -= np.interp(C[:, 0], passi, quote)
+            correzione = {'da_cm': round(100 * float(quote.min()), 1), 'a_cm': round(100 * float(quote.max()), 1),
+                          'progressive': [round(float(v), 1) for v in passi[::5]],
+                          'quote_cm': [round(100 * float(v), 1) for v in quote[::5]]}
+            print(f"[galleria] quote riferite al pavimento: correzione da {correzione['da_cm']} a {correzione['a_cm']} cm",
+                  flush=True)
     x, yz = C[:, 0], C[:, 1:3]
     # il pavimento non e' rivestimento, il fronte di scavo (gli ultimi 10 cm) nemmeno
     dentro = (x >= 0) & (x <= (L - 0.10 if L else x.max())) & (yz[:, 1] > 0.15)
@@ -184,11 +209,32 @@ def main():
     ordine = np.lexsort((d, chiave))
     ch_o, d_o = chiave[ordine], d[ordine]
     uniche, inizi, conti = np.unique(ch_o, return_index=True, return_counts=True)
-    mediane = d_o[inizi + conti // 2]
+    # la superficie piu' esterna della cella (90esimo percentile): il rivestimento sta DIETRO a impianti, cavi e
+    # tubi; dove si vedono solo loro (piu' di --impianti m dentro la sagoma) la cella non e' rivestimento
+    p90 = d_o[inizi + ((conti - 1) * 0.9).astype(int)]
+    # mediana dei punti dello strato esterno (entro 3 cm dal 90esimo percentile): il percentile da solo spingeva
+    # tutto 1-2 cm verso l'esterno col rumore del lidar
+    fuori = d_o >= np.repeat(p90 - 0.03, conti)
+    m_ = np.add.reduceat(fuori.astype(np.int64), inizi)
+    esterni = d_o[inizi + conti - m_ + m_ // 2]
     griglia = np.full(nx * ns, np.nan)
-    griglia[uniche] = mediane
+    griglia[uniche] = esterni
     griglia = griglia.reshape(nx, ns)
+    impianti = griglia < -a.impianti
+    griglia[impianti] = np.nan
+    # mediana 3 x 3 contro il rumore (celle vuote escluse)
+    pila = np.stack([np.roll(np.roll(griglia, i, 0), j, 1) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    vuote = np.isnan(griglia)
+    with np.errstate(all='ignore'):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            griglia = np.nanmedian(pila, axis=0)
+    griglia[vuote] = np.nan
     coperta = float(np.mean(~np.isnan(griglia)))
+    # la griglia serve anche alla sviluppata fotografica (sviluppata_foto.py): dove sta davvero la superficie
+    np.savez_compressed(os.path.join(out, 'sviluppata.npz'), scostamento=griglia.astype(np.float32), cella=CELLA,
+                        raggio=sag.R, piedritti=sag.h, lunghezza=Lx)
     print(f'[galleria] sviluppata {nx} x {ns} celle da {100 * CELLA:.0f} cm, coperta {100 * coperta:.1f}%', flush=True)
 
     # 3. difetti
@@ -210,11 +256,13 @@ def main():
             tipo = nome
             if nome == 'sovrascavo' and np.max(valori) > 0.5 and riempimento > 0.7:
                 tipo = 'nicchia'
+            elif x1 - x0 > 5.0 and s1 - s0 < 0.4:
+                tipo = 'impianto lineare'          # tubo o cavo lungo il piedritto, non un difetto
             difetti.append({'tipo': tipo, 'progressiva_m': round(float(xm), 2), 's_m': round(float(sm), 2),
                             'zona': sag.zona(sm), 'da_progressiva': round(float(x0), 2), 'a_progressiva': round(float(x1), 2),
                             'da_s': round(float(s0), 2), 'a_s': round(float(s1), 2), 'area_m2': round(area, 3),
                             'scostamento_max_cm': round(100 * float(valori[i_max]), 1),
-                            'volume_m3': round(float(np.sum(valori)) * CELLA ** 2, 4)})
+                            'volume_m3': round(float(np.sum(valori)) * CELLA ** 2, 4), '_celle': celle})
     difetti.sort(key=lambda f: f['progressiva_m'])
     for i, f in enumerate(difetti):
         f['id'] = f'R{i + 1}'
@@ -258,17 +306,19 @@ def main():
         w = csv.DictWriter(f, fieldnames=[k for k in righe[0] if not k.startswith('_')], delimiter=';')
         w.writeheader()
         w.writerows([{k: v for k, v in r.items() if not k.startswith('_')} for r in righe])
+    pubblici = [{k: v for k, v in f.items() if not k.startswith('_')} for f in difetti]
     with open(os.path.join(out, 'difetti.csv'), 'w', newline='') as f:
-        if difetti:
-            w = csv.DictWriter(f, fieldnames=list(difetti[0]), delimiter=';')
+        if pubblici:
+            w = csv.DictWriter(f, fieldnames=list(pubblici[0]), delimiter=';')
             w.writeheader()
-            w.writerows(difetti)
+            w.writerows(pubblici)
 
     # immagini: sviluppata
     font = ImageFont.truetype('DejaVuSans.ttf', 22)
     piccolo = ImageFont.truetype('DejaVuSans.ttf', 16)
     img = colore(np.nan_to_num(griglia.T[::-1], nan=0))
     img[np.isnan(griglia.T[::-1])] = (200, 200, 200)
+    img[impianti.T[::-1]] = (90, 90, 90)
     scala = 4
     sv = Image.fromarray(img).resize((nx * scala, ns * scala), Image.NEAREST)
     margine_s, margine_b = 140, 70
@@ -276,7 +326,7 @@ def main():
     tela.paste(sv, (margine_s, 50))
     dr = ImageDraw.Draw(tela)
     dr.text((margine_s, 10), f'Sviluppata degli scostamenti dalla sagoma (rosso sovrascavo, blu sottoscavo, '
-            f'scala +-12 cm; grigio: non rilevato)', fill='black', font=font)
+            f'scala +-12 cm; grigio chiaro: non rilevato; grigio scuro: impianti)', fill='black', font=font)
     for xk in range(0, int(Lx) + 1, 5):
         u = margine_s + xk / CELLA * scala
         dr.line([(u, 50 + sv.height), (u, 58 + sv.height)], fill='black', width=2)
@@ -377,11 +427,57 @@ def main():
             font=piccolo)
     graf.save(os.path.join(out, 'convergenze.png'))
 
+    # modello IFC (come rilievo.py): sagoma di progetto (solido estruso lungo l'asse, trasparente), rivestimento
+    # rilevato (superficie a celle da 25 cm) e un oggetto per ogni difetto, con le misure nelle proprieta'
+    ifc = Ifc(progetto=f'Rilievo galleria {os.path.basename(run)}', edificio='Galleria', piano='Rilievo')
+    sp = np.linspace(0, sag.P, 121)
+    contorno = [(float(q[0]), float(q[1])) for q in sag.yz[np.clip(np.searchsorted(sag.s, sp), 0, len(sag.s) - 1)]]
+    ifc.profilo_estruso('Sagoma di progetto', contorno, (0, 0, 0), (1, 0, 0), Lx,
+                        proprieta={'Tipo': 'sagoma di progetto', 'Larghezza_m': 2 * sag.R,
+                                   'AltezzaChiave_m': sag.h + sag.R, 'Lunghezza_m': Lx},
+                        colore=(0.85, 0.3, 0.3), trasparente=True)
+
+    def punto3d(xv, sv_, dv, rientro=0.0):
+        j = np.clip(np.searchsorted(sag.s, sv_), 0, len(sag.s) - 1)
+        q = sag.yz[j] + (dv - rientro)[..., None] * sag.n[j]
+        return np.stack([xv, q[..., 0], q[..., 1]], -1)
+    b = 5                                                   # celle da 25 cm
+    gb = griglia[:nx // b * b, :ns // b * b].reshape(nx // b, b, ns // b, b)
+    gm = np.nanmedian(gb.transpose(0, 2, 1, 3).reshape(nx // b, ns // b, -1), axis=2)
+    xi = (np.arange(nx // b) + 0.5) * b * CELLA
+    si = (np.arange(ns // b) + 0.5) * b * CELLA
+    XI, SI = np.meshgrid(xi, si, indexing='ij')
+    Vr = punto3d(XI, SI, np.nan_to_num(gm, nan=0.0)).reshape(-1, 3)
+    nsb = ns // b
+    tri = []
+    for i in range(nx // b - 1):
+        for j in range(nsb - 1):
+            if not np.isnan(gm[i:i + 2, j:j + 2]).any():
+                v0 = i * nsb + j
+                tri += [(v0, v0 + 1, v0 + nsb), (v0 + 1, v0 + nsb + 1, v0 + nsb)]
+    if tri:
+        ifc.generico('Rivestimento rilevato', Vr, np.array(tri),
+                     proprieta={'Copertura': round(coperta, 4), 'ScostamentoMediano_cm': round(100 * float(np.nanmedian(np.abs(griglia))), 2),
+                                'Fonte': 'drone, lidar Mid-360'}, colore=(0.72, 0.72, 0.7))
+    for f in difetti:
+        ci, cj = f['_celle']
+        x0c, s0c = ci * CELLA, cj * CELLA
+        dv = griglia[ci, cj]
+        angoli = [(x0c, s0c), (x0c + CELLA, s0c), (x0c + CELLA, s0c + CELLA), (x0c, s0c + CELLA)]
+        V4 = np.stack([punto3d(ax_, as_, dv, rientro=0.01) for ax_, as_ in angoli], 1).reshape(-1, 3)
+        base = np.arange(len(ci)) * 4
+        F4 = np.concatenate([np.stack([base, base + 1, base + 2], 1), np.stack([base, base + 2, base + 3], 1)])
+        col = {'sovrascavo': (0.85, 0.15, 0.15), 'sottoscavo': (0.15, 0.3, 0.85), 'nicchia': (0.95, 0.6, 0.1),
+               'impianto lineare': (0.5, 0.5, 0.5)}[f['tipo']]
+        ifc.generico(f"{f['id']} {f['tipo']}", V4, F4, proprieta={k: v for k, v in f.items() if not k.startswith('_')},
+                     colore=col)
+    ifc.salva(os.path.join(out, 'galleria.ifc'))
     riep = {'run': os.path.basename(run), 'sagoma': p_sag, 'punti_rivestimento': int(len(x)),
-            'sviluppata_coperta': round(coperta, 4), 'sezioni': len(righe), 'difetti': difetti,
+            'sviluppata_coperta': round(coperta, 4), 'sezioni': len(righe), 'difetti': pubblici,
             'volume_sovrascavo_m3': round(float(np.nansum(np.clip(griglia, 0, None))) * CELLA ** 2, 3),
             'volume_sottoscavo_m3': round(float(-np.nansum(np.clip(griglia, None, 0))) * CELLA ** 2, 3),
-            'scostamento_mediano_cm': round(100 * float(np.nanmedian(np.abs(griglia))), 2)}
+            'scostamento_mediano_cm': round(100 * float(np.nanmedian(np.abs(griglia))), 2),
+            'impianti_m2': round(float(impianti.sum()) * CELLA ** 2, 2), 'correzione_quota': correzione}
     # 6. contro la verita'
     if 'difetti' in progetto:
         trovati = []
@@ -403,8 +499,9 @@ def main():
                                                     for f in difetti)} for n_ in progetto.get('nicchie', [])]
         noti = [(v['x'], v.get('s')) for v in progetto['difetti']] + \
                [((n_['x0'] + n_['x1']) / 2, (n_['s0'] + n_['s1']) / 2) for n_ in progetto.get('nicchie', [])]
-        lampade = [i['x'] for i in progetto.get('impianti', [])]
-        falsi = [f['id'] for f in difetti if not any(abs(f['progressiva_m'] - x_) < 2 for x_, _ in noti)
+        lampade = [i['x'] for i in progetto.get('impianti', []) if i.get('tipo') == 'lampada']
+        falsi = [f['id'] for f in difetti if f['tipo'] != 'impianto lineare'
+                 and not any(abs(f['progressiva_m'] - x_) < 2 for x_, _ in noti)
                  and not any(abs(f['progressiva_m'] - x_) < 0.6 and f['zona'] in ('chiave', 'calotta') for x_ in lampade)]
         riep['verita'] = {'difetti': trovati, 'nicchie': nicchie, 'zone_non_spiegate': falsi}
         print('[galleria] contro la verita\': ' + '; '.join(

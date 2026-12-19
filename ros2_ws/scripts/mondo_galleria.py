@@ -11,7 +11,7 @@ superficie continua (mesh a 5 cm) con texture di calcestruzzo proiettato, e DIFE
   - nicchie di sicurezza (rientranze di 0.8 m), giunti fra i conci ogni 1.5 m (scanalature di 1.5 cm);
   - fessure disegnate nella texture (per il riconoscimento dalle foto), macchie d'umidita';
   - corpi illuminanti in calotta (impianti, non difetti) e luci puntiformi: dentro la galleria fa buio.
-Scrive in src/c2x_worlds/worlds/: galleria.sdf e galleria/ (rivestimento.obj con .mtl e texture, collisione.obj
+Scrive in src/c2x_worlds/worlds/: galleria.sdf e galleria/ (rivestimento, pavimento e fronte in OBJ con le texture, collisione.stl
 grossolana, verita.json: sagoma di progetto, difetti, nicchie, giunti, fessure, impianti).
 
 Coordinate della sezione: s = ascissa curvilinea lungo il rivestimento da piede destro (y = -raggio, z = 0) a piede
@@ -57,13 +57,96 @@ class Sagoma:
         return y, z, ny, nz
 
 
+def impianti_di_cantiere(L, R, h, rng):
+    """Cio' che c'e' in una galleria in costruzione oltre al rivestimento (19 dicembre 2026): passerella dei cavi
+    sulle mensole (piedritto destro), condotta di ventilazione (rene sinistra), tubazione dell'acqua (piede
+    sinistro), armadi e cartelli in posizioni irregolari, due cumuli di materiale, il carro di perforazione
+    vicino al fronte. Danno al lidar riferimenti lungo l'asse, come in un cantiere vero. Scatole: centro, lati,
+    imbardata; cilindri: centro, raggio, lunghezza, asse lungo x."""
+    o = []
+    for x in np.arange(0.75, L - 3, 1.5):
+        o.append({'tipo': 'mensola', 'forma': 'scatola', 'centro': [x, -R + 0.225, 1.7], 'lati': [0.06, 0.45, 0.06]})
+    o.append({'tipo': 'passerella cavi', 'forma': 'scatola', 'centro': [L / 2 - 0.5, -R + 0.25, 1.77],
+              'lati': [L - 4, 0.40, 0.08]})
+    cy, cz = R * math.cos(math.pi / 4) - 0.55 * math.cos(math.pi / 4), h + R * math.sin(math.pi / 4) - 0.55 * math.sin(math.pi / 4)
+    o.append({'tipo': 'condotta di ventilazione', 'forma': 'cilindro', 'centro': [(0.5 + L - 6) / 2, cy, cz],
+              'raggio': 0.5, 'lunghezza': L - 6.5})
+    for x in np.arange(3.0, L - 6, 5.0):
+        o.append({'tipo': 'anello condotta', 'forma': 'cilindro', 'centro': [x, cy, cz], 'raggio': 0.54, 'lunghezza': 0.08})
+    o.append({'tipo': 'tubazione', 'forma': 'cilindro', 'centro': [L / 2 - 0.5, R - 0.15, 0.35], 'raggio': 0.075,
+              'lunghezza': L - 3})
+    for x in np.arange(1.0, L - 2, 2.0):
+        o.append({'tipo': 'staffa tubazione', 'forma': 'scatola', 'centro': [x, R - 0.08, 0.22], 'lati': [0.05, 0.16, 0.3]})
+    for k in range(6):
+        lato = 1 if k % 2 else -1
+        o.append({'tipo': 'armadio', 'forma': 'scatola', 'centro': [float(rng.uniform(6, 48)), lato * (R - 0.2), 0.55],
+                  'lati': [0.6, 0.35, 1.1]})
+    for k in range(8):
+        o.append({'tipo': 'cartello', 'forma': 'scatola', 'centro': [float(rng.uniform(4, 50)), R - 0.03, 1.3],
+                  'lati': [0.5, 0.04, 0.35]})
+    for k in range(2):
+        o.append({'tipo': 'cumulo', 'forma': 'scatola', 'centro': [float(rng.uniform(12, 40)), -1.6, 0.3],
+                  'lati': [1.6, 1.0, 0.6], 'imbardata': float(rng.uniform(-0.4, 0.4))})
+    o += [{'tipo': 'carro di perforazione', 'forma': 'scatola', 'centro': [L - 7, 0.4, 0.95], 'lati': [4.5, 2.2, 1.5]},
+          {'tipo': 'cabina del carro', 'forma': 'scatola', 'centro': [L - 8.7, 0.4, 2.2], 'lati': [1.2, 1.6, 1.0]},
+          {'tipo': 'braccio del carro', 'forma': 'scatola', 'centro': [L - 4.2, -0.3, 2.0], 'lati': [3.0, 0.2, 0.2],
+           'beccheggio': -0.15},
+          {'tipo': 'braccio del carro', 'forma': 'scatola', 'centro': [L - 4.2, 1.1, 2.3], 'lati': [3.0, 0.2, 0.2],
+           'beccheggio': -0.25}]
+    return [{k: (round(v, 3) if isinstance(v, float) else [round(float(q), 3) for q in v] if isinstance(v, list) else v)
+             for k, v in x.items()} for x in o]
+
+
+def sdf_impianto(k, o):
+    c = o['centro']
+    if o['forma'] == 'scatola':
+        posa = f"{c[0]} {c[1]} {c[2]} 0 {o.get('beccheggio', 0)} {o.get('imbardata', 0)}"
+        geo = f"<box><size>{o['lati'][0]} {o['lati'][1]} {o['lati'][2]}</size></box>"
+    else:
+        posa = f"{c[0]} {c[1]} {c[2]} 0 1.5707963 0"
+        geo = f"<cylinder><radius>{o['raggio']}</radius><length>{o['lunghezza']}</length></cylinder>"
+    colori = {'condotta di ventilazione': '0.85 0.75 0.2', 'anello condotta': '0.6 0.55 0.2', 'tubazione': '0.2 0.35 0.7',
+              'armadio': '0.7 0.2 0.15', 'cartello': '0.9 0.9 0.9', 'cumulo': '0.45 0.4 0.35',
+              'carro di perforazione': '0.9 0.65 0.1', 'cabina del carro': '0.3 0.3 0.3', 'braccio del carro': '0.4 0.4 0.4'}
+    col = colori.get(o['tipo'], '0.55 0.55 0.55')
+    return f'''
+        <visual name="v{k}"><pose>{posa}</pose><geometry>{geo}</geometry>
+          <material><ambient>{col} 1</ambient><diffuse>{col} 1</diffuse></material></visual>
+        <collision name="c{k}"><pose>{posa}</pose><geometry>{geo}</geometry></collision>'''
+
+
 def campana(x, s, x0, s0, sx, ss):
     return np.exp(-0.5 * (((x - x0) / sx) ** 2 + ((s - s0) / ss) ** 2))
 
 
-def scostamento(x, s, g, difetti, nicchie, giunti, prof_giunto=0.015):
-    """Scostamento d(x, s) dalla sagoma (verso l'esterno) di difetti, nicchie e giunti."""
+class Rugosita:
+    """Irregolarita' del calcestruzzo proiettato: rumore liscio a due scale (~0.4 e ~1.2 m), deterministico.
+    19 dicembre 2026: con il rivestimento perfettamente liscio FAST-LIO non vedeva l'avanzamento lungo l'asse
+    (il drone e' uscito dall'imbocco credendosi dentro); lo spritz-beton vero ha qualche cm di irregolarita'."""
+
+    def __init__(self, L, P, rng, ampiezze=((0.35, 0.008), (1.2, 0.010))):
+        self.griglie = []
+        for passo, sigma in ampiezze:
+            nx, ns = int(L / passo) + 3, int(P / passo) + 3
+            self.griglie.append((passo, rng.normal(0, sigma, (nx, ns))))
+
+    def __call__(self, x, s):
+        d = np.zeros(np.broadcast(x, s).shape)
+        for passo, G in self.griglie:
+            u, v = np.broadcast_to(x, d.shape) / passo, np.broadcast_to(s, d.shape) / passo
+            i, j = np.floor(u).astype(int), np.floor(v).astype(int)
+            a, b = u - i, v - j
+            a, b = a * a * (3 - 2 * a), b * b * (3 - 2 * b)          # interpolazione liscia
+            i, j = np.clip(i, 0, G.shape[0] - 2), np.clip(j, 0, G.shape[1] - 2)
+            d += ((G[i, j] * (1 - a) + G[i + 1, j] * a) * (1 - b) + (G[i, j + 1] * (1 - a) + G[i + 1, j + 1] * a) * b)
+        return d
+
+
+def scostamento(x, s, g, difetti, nicchie, giunti, prof_giunto=0.015, rugosita=None):
+    """Scostamento d(x, s) dalla sagoma (verso l'esterno) di difetti, nicchie, giunti e rugosita'."""
     d = np.zeros(np.broadcast(x, s).shape)
+    if rugosita is not None:
+        d += rugosita(x, s)
     for f in difetti:
         if f['tipo'] in ('sovrascavo', 'sottoscavo'):
             d += f['ampiezza'] * campana(x, s, f['x'], f['s'], f['sigma_x'], f['sigma_s'])
@@ -183,6 +266,8 @@ def main():
     macchie = [{'x': float(rng.uniform(5, L - 5)), 's': float(rng.uniform(1, P - 1)), 'rx': 0.6, 'rs': 0.4}
                for _ in range(4)]
     lampade = [float(x) for x in np.arange(5.0, L - 2, 10.0)]
+    rug = Rugosita(L, P, np.random.default_rng(a.seme + 100))
+    impianti = impianti_di_cantiere(L, R, h, np.random.default_rng(a.seme + 200))
 
     cartella = os.path.join(MONDI, 'galleria')
     os.makedirs(cartella, exist_ok=True)
@@ -191,7 +276,7 @@ def main():
     ss = np.linspace(0, P, int(round(P / a.passo)) + 1)
     X, S = np.meshgrid(xs, ss, indexing='ij')
     y, z, ny, nz = g.punto(S.ravel())
-    d = scostamento(X.ravel(), S.ravel(), g, difetti, nicchie, giunti)
+    d = scostamento(X.ravel(), S.ravel(), g, difetti, nicchie, giunti, rugosita=rug)
     V = np.stack([X.ravel(), y - d * ny, z - d * nz], 1)      # verso l'esterno = contro la normale interna
     F = griglia(len(xs), len(ss))
     UV = np.stack([X.ravel() / L, 1 - S.ravel() / P], 1)
@@ -226,28 +311,29 @@ def main():
     roccia = (rng.random((256, 256)) * 60 + 80).astype(np.uint8)
     Image.fromarray(np.stack([roccia, roccia * 0.92, roccia * 0.82], 2).astype(np.uint8)).resize((1024, 1024)).save(
         os.path.join(cartella, 'roccia.jpg'), quality=90)
-    with open(os.path.join(cartella, 'rivestimento.mtl'), 'w') as f:
+    # Tre mesh, ognuna col suo materiale PBR nel mondo (albedo_map): Gazebo non applicava la texture del .mtl e il
+    # rivestimento usciva bianco nelle foto (galleria 1055, 19 dicembre 2026). Il .mtl resta per disegno_esatto.py.
+    with open(os.path.join(cartella, 'materiali.mtl'), 'w') as f:
         for nome, tex in (('calcestruzzo', 'calcestruzzo.jpg'), ('pavimento', 'pavimento.jpg'), ('roccia', 'roccia.jpg')):
-            f.write(f'newmtl {nome}\nKa 1 1 1\nKd 1 1 1\nKs 0.05 0.05 0.05\nNs 10\nmap_Kd {tex}\n\n')
-    with open(os.path.join(cartella, 'rivestimento.obj'), 'w') as f:
-        f.write('mtllib rivestimento.mtl\n')
-        base_v, base_t = 0, 0
-        for nome, VV, FF, TT in (('calcestruzzo', V, F, UV), ('pavimento', Vp, Fp, UVp), ('roccia', Vf, Ff, UVf)):
-            f.write(f'o {nome}\n')
+            f.write(f'newmtl {nome}\nKa 0.3 0.3 0.3\nKd 1 1 1\nKs 0.05 0.05 0.05\nNs 10\nmap_Kd {tex}\n\n')
+    for file, nome, VV, FF, TT in (('rivestimento.obj', 'calcestruzzo', V, F, UV), ('pavimento.obj', 'pavimento', Vp, Fp, UVp),
+                                   ('fronte.obj', 'roccia', Vf, Ff, UVf)):
+        with open(os.path.join(cartella, file), 'w') as f:
+            f.write(f'mtllib materiali.mtl\no {nome}\n')
             np.savetxt(f, VV, fmt='v %.4f %.4f %.4f')
             np.savetxt(f, TT, fmt='vt %.5f %.5f')
             f.write(f'usemtl {nome}\n')
             q = FF + 1
-            np.savetxt(f, np.stack([q[:, 0] + base_v, q[:, 0] + base_t, q[:, 1] + base_v, q[:, 1] + base_t,
-                                    q[:, 2] + base_v, q[:, 2] + base_t], 1), fmt='f %d/%d %d/%d %d/%d')
-            base_v += len(VV)
-            base_t += len(TT)
+            np.savetxt(f, np.stack([q[:, 0], q[:, 0], q[:, 1], q[:, 1], q[:, 2], q[:, 2]], 1), fmt='f %d/%d %d/%d %d/%d')
+    for vecchio in ('rivestimento.mtl',):
+        if os.path.exists(os.path.join(cartella, vecchio)):
+            os.remove(os.path.join(cartella, vecchio))
     # --- collisione grossolana (0.5 x 0.25 m) ---
     xc = np.arange(0.0, L + 1e-6, 0.5)
     sc = np.linspace(0, P, int(round(P / 0.25)) + 1)
     Xc, Sc = np.meshgrid(xc, sc, indexing='ij')
     yc, zc, nyc, nzc = g.punto(Sc.ravel())
-    dc = scostamento(Xc.ravel(), Sc.ravel(), g, difetti, nicchie, [])
+    dc = scostamento(Xc.ravel(), Sc.ravel(), g, difetti, nicchie, [], rugosita=rug)
     Vc = np.stack([Xc.ravel(), yc - dc * nyc, zc - dc * nzc], 1)
     Fc = griglia(len(xc), len(sc))
     scrivi_stl(os.path.join(cartella, 'collisione.stl'), Vc, Fc)
@@ -257,7 +343,7 @@ def main():
     <light type="point" name="luce_{k}">
       <pose>{x:.2f} 0 {h + R - 0.6:.2f} 0 0 0</pose>
       <diffuse>0.95 0.92 0.85 1</diffuse><specular>0.1 0.1 0.1 1</specular>
-      <attenuation><range>14</range><constant>0.3</constant><linear>0.05</linear><quadratic>0.01</quadratic></attenuation>
+      <attenuation><range>12</range><constant>0.6</constant><linear>0.08</linear><quadratic>0.02</quadratic></attenuation>
       <cast_shadows>false</cast_shadows>
     </light>''' for k, x in enumerate(np.arange(4.0, L, 8.0)))
     corpi = ''.join(f'''
@@ -286,8 +372,19 @@ def main():
     <model name="galleria">
       <static>true</static>
       <link name="rivestimento">
-        <visual name="v"><geometry><mesh><uri>galleria/rivestimento.obj</uri></mesh></geometry></visual>
+{''.join(f'''
+        <visual name="{nome}"><geometry><mesh><uri>galleria/{file}</uri></mesh></geometry>
+          <material><ambient>0.5 0.5 0.5 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular>
+            <pbr><metal><albedo_map>galleria/{tex}</albedo_map><roughness>0.9</roughness><metalness>0.0</metalness></metal></pbr>
+          </material></visual>''' for nome, file, tex in (('rivestimento', 'rivestimento.obj', 'calcestruzzo.jpg'),
+                                                          ('pavimento', 'pavimento.obj', 'pavimento.jpg'),
+                                                          ('fronte', 'fronte.obj', 'roccia.jpg')))}
         <collision name="c"><geometry><mesh><uri>galleria/collisione.stl</uri></mesh></geometry></collision>{corpi}
+      </link>
+    </model>
+    <model name="impianti">
+      <static>true</static>
+      <link name="l">{''.join(sdf_impianto(k, o) for k, o in enumerate(impianti))}
       </link>
     </model>
   </world>
@@ -301,7 +398,8 @@ def main():
                              'sovrascavo (fuori dalla sagoma), d < 0 sottoscavo',
               'difetti': difetti, 'nicchie': nicchie, 'giunti': [round(float(x), 3) for x in giunti],
               'profondita_giunti': 0.015, 'fessure': fessure, 'macchie': macchie,
-              'impianti': [{'tipo': 'lampada', 'x': x, 'dimensioni': [0.6, 0.25, 0.08]} for x in lampade]}
+              'rugosita': 'rumore liscio a 0.35 m (sigma 0.8 cm) e 1.2 m (sigma 1.0 cm)',
+              'impianti': [{'tipo': 'lampada', 'x': x, 'dimensioni': [0.6, 0.25, 0.08]} for x in lampade] + impianti}
     json.dump(verita, open(os.path.join(cartella, 'verita.json'), 'w'), indent=1)
     print(f'[galleria] {L:.0f} m, sezione {2 * R:.1f} x {h + R:.1f} m, rivestimento {len(V)} vertici e {len(F)} '
           f'triangoli, {len(difetti)} difetti, {len(nicchie)} nicchie, {len(giunti)} giunti, {len(fessure)} fessure '

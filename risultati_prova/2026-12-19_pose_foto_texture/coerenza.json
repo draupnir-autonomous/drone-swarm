@@ -1,0 +1,110 @@
+{
+ "spostamento_texture_B": {
+  "triangoli": 66107,
+  "pixel_foto": {
+   "mediana": 8.7,
+   "p95": 29.8,
+   "max": 139.9
+  },
+  "mm_superficie": {
+   "mediana": 56.0,
+   "p95": 157.3,
+   "max": 1121.9
+  },
+  "frazione_area_oltre_10mm": 0.969,
+  "frazione_area_oltre_20mm": 0.887
+ },
+ "A raffinata+pose raffinate": {
+  "cuciture_nella_zona": 59082,
+  "misurate": 17997,
+  "tutte": {
+   "n": 17997,
+   "diff_colore_media": 12.79,
+   "diff_colore_mediana": 1.56,
+   "n_con_dettaglio": 4571,
+   "ncc_mediana": 0.621,
+   "ncc_media": 0.505,
+   "frazione_ncc_sotto_0.5": 0.435
+  },
+  "foto lontane >10 s": {
+   "n": 2520,
+   "diff_colore_media": 41.54,
+   "diff_colore_mediana": 14.15,
+   "n_con_dettaglio": 415,
+   "ncc_mediana": 0.08,
+   "ncc_media": 0.144,
+   "frazione_ncc_sotto_0.5": 0.764
+  },
+  "foto vicine <=10 s": {
+   "n": 15477,
+   "diff_colore_media": 8.11,
+   "diff_colore_mediana": 1.05,
+   "n_con_dettaglio": 4156,
+   "ncc_mediana": 0.677,
+   "ncc_media": 0.541,
+   "frazione_ncc_sotto_0.5": 0.402
+  }
+ },
+ "B raffinata+pose del volo": {
+  "cuciture_nella_zona": 59174,
+  "misurate": 18006,
+  "tutte": {
+   "n": 18006,
+   "diff_colore_media": 12.74,
+   "diff_colore_mediana": 1.55,
+   "n_con_dettaglio": 4592,
+   "ncc_mediana": 0.623,
+   "ncc_media": 0.502,
+   "frazione_ncc_sotto_0.5": 0.438
+  },
+  "foto lontane >10 s": {
+   "n": 2566,
+   "diff_colore_media": 41.87,
+   "diff_colore_mediana": 15.05,
+   "n_con_dettaglio": 407,
+   "ncc_mediana": 0.049,
+   "ncc_media": 0.07,
+   "frazione_ncc_sotto_0.5": 0.833
+  },
+  "foto vicine <=10 s": {
+   "n": 15440,
+   "diff_colore_media": 7.9,
+   "diff_colore_mediana": 1.01,
+   "n_con_dettaglio": 4185,
+   "ncc_mediana": 0.687,
+   "ncc_media": 0.544,
+   "frazione_ncc_sotto_0.5": 0.399
+  }
+ },
+ "C del volo+pose del volo": {
+  "cuciture_nella_zona": 62294,
+  "misurate": 17886,
+  "tutte": {
+   "n": 17886,
+   "diff_colore_media": 12.05,
+   "diff_colore_mediana": 1.23,
+   "n_con_dettaglio": 4224,
+   "ncc_mediana": 0.621,
+   "ncc_media": 0.509,
+   "frazione_ncc_sotto_0.5": 0.434
+  },
+  "foto lontane >10 s": {
+   "n": 2453,
+   "diff_colore_media": 40.26,
+   "diff_colore_mediana": 13.44,
+   "n_con_dettaglio": 391,
+   "ncc_mediana": 0.101,
+   "ncc_media": 0.135,
+   "frazione_ncc_sotto_0.5": 0.801
+  },
+  "foto vicine <=10 s": {
+   "n": 15433,
+   "diff_colore_media": 7.57,
+   "diff_colore_mediana": 0.78,
+   "n_con_dettaglio": 3833,
+   "ncc_mediana": 0.682,
+   "ncc_media": 0.547,
+   "frazione_ncc_sotto_0.5": 0.397
+  }
+ }
+}

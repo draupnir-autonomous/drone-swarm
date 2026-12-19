@@ -8,7 +8,9 @@ webcam (un pixel copre ~2 mm a 3 m).
 Come:
   1. per ogni triangolo le due foto migliori: impronta del pixel piu' piccola (distanza / fx / coseno
      dell'angolo, piu' i bordi dell'immagine), triangolo davanti alla telecamera, vista libera (raggio
-     contro la superficie), fuori dalle pale delle eliche; pose allo scatto (pose_allo_scatto);
+     contro la superficie), fuori dalle pale delle eliche; pose allo scatto (pose_allo_scatto) e nella terna
+     della superficie (superficie_e_pose: con RAFFINA=1 quelle raffinate, rel_mappa3d_1_1/pose_fotogrammi.json);
+     via le foto con la posa sbagliata (controllo_pose.py);
   2. i triangoli fotografati in riquadri di al piu' --area_riquadro m2, ciascuno con un atlante UV
      (UVAtlas di Open3D) di --lato x --lato pixel;
   3. ogni pixel della texture: punto 3D (raggi sul piano dell'atlante), colore dalla foto migliore
@@ -30,13 +32,14 @@ import open3d as o3d
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto  # noqa: E402
+from controllo_pose import scartate  # noqa: E402
+from ricostruisci_mappa import dirada_ispezione, maschera_eliche, pose_allo_scatto, superficie_e_pose  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 
 
-def carica_superficie(run):
-    mesh = o3d.io.read_triangle_mesh(os.path.join(run, 'rel_mappa3d_1_1', 'mappa_realistica.ply'))
+def carica_superficie(percorso):
+    mesh = o3d.io.read_triangle_mesh(percorso)
     n0 = len(mesh.triangles)
     # UVAtlas vuole una superficie "manifold": via doppioni, degeneri e spigoli condivisi da 3+ triangoli
     mesh.remove_duplicated_vertices()
@@ -325,10 +328,15 @@ def main():
         if vecchia.startswith('texture_') and vecchia.endswith('.jpg'):
             os.remove(os.path.join(uscita, vecchia))
     t0 = time.time()
-    dati = json.load(open(os.path.join(grezzi, 'fotogrammi', 'pose.json')))
+    # superficie e pose delle foto nella stessa terna (16 dicembre 2026): con RAFFINA=1 prima le pose erano
+    # quelle del volo su una superficie raffinata (vedi ricostruisci_mappa.superficie_e_pose)
+    superficie, dati, quali = superficie_e_pose(run)
+    print(f'[texture] {os.path.relpath(superficie, run)} con le pose {quali} delle foto', flush=True)
     tele = dati.get('telecamera', {})
-    info, _ = pose_allo_scatto(dirada_ispezione(dati['fotogrammi'], a.dirada_ispezione), dati.get('telecamera'))
-    mesh = carica_superficie(run)
+    via = scartate(run)                        # foto con la posa sbagliata (controllo_pose.py)
+    fotogrammi = [f for f in dati['fotogrammi'] if f['file'] not in via]
+    info, _ = pose_allo_scatto(dirada_ispezione(fotogrammi, a.dirada_ispezione), dati.get('telecamera'))
+    mesh = carica_superficie(superficie)
     V = np.asarray(mesh.vertices)
     T = np.asarray(mesh.triangles).astype(np.int64)
     colori_v = (np.asarray(mesh.vertex_colors) * 255.0 if mesh.has_vertex_colors()
@@ -388,7 +396,9 @@ def main():
               f'{100 * pieno.mean():.0f}% dell\'atlante, {lato_mm:.1f} mm per pixel ({time.time() - t0:.0f} s)', flush=True)
     grigi = T[np.concatenate(senza)] if senza else np.zeros((0, 3), np.int64)
     scrivi_obj(uscita, V, gruppi, grigi)
-    json.dump({'riquadri': len(gruppi), 'lato': a.lato, 'texel_m': a.texel, 'triangoli': int(len(T)),
+    json.dump({'superficie': os.path.relpath(superficie, run), 'pose': quali,
+               'foto_scartate': len(dati['fotogrammi']) - len(fotogrammi),
+               'riquadri': len(gruppi), 'lato': a.lato, 'texel_m': a.texel, 'triangoli': int(len(T)),
                'triangoli_con_foto': int(len(foto)), 'area_m2': float(area.sum()),
                'area_con_foto_m2': float(area[foto].sum()),
                'impronta_mediana_mm': float(1000 * np.median(s1[foto]))},

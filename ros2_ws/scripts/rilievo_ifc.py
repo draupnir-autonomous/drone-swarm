@@ -221,6 +221,38 @@ class Ifc:
         return self._elemento('IFCTANK', nome, posa, self._estruso(self._cerchio(raggio), altezza), 'SweptSolid',
                               'STORAGE', q, 'Qto_TankBaseQuantities', proprieta, colore)
 
+    def profilo_estruso(self, nome, punti2d, origine, direzione, lunghezza, su=(0, 0, 1), proprieta=None,
+                        colore=None, trasparente=False):
+        """Sezione chiusa qualsiasi (punti2d nel piano perpendicolare a direzione: x lungo su x direzione, y lungo
+        su) estrusa per lunghezza lungo direzione: per esempio la sagoma di progetto di una galleria."""
+        dz = np.asarray(direzione, float)
+        dz /= np.linalg.norm(dz)
+        dy = np.asarray(su, float)
+        dx = np.cross(dy, dz)
+        dx /= np.linalg.norm(dx)
+        pts = [self._e('IFCCARTESIANPOINT((%s,%s))' % (r(x), r(y))) for x, y in punti2d]
+        linea = self._e('IFCPOLYLINE((%s))' % ','.join(pts + [pts[0]]))
+        profilo = self._e(f'IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{linea})')
+        posa = self._posa(origine, dz, dx)
+        solido = self._estruso(profilo, lunghezza)
+        if trasparente:
+            c = tuple(colore) if colore is not None else (0.8, 0.3, 0.3)
+            rgb = self._e('IFCCOLOURRGB($,%s,%s,%s)' % tuple(r(v) for v in c))
+            ombra = self._e(f'IFCSURFACESTYLESHADING({rgb},0.7)')
+            stile = self._e(f"IFCSURFACESTYLE($,.BOTH.,({ombra}))")
+            self._e(f'IFCSTYLEDITEM({solido},({stile}),$)')
+            rappr = self._e(f"IFCSHAPEREPRESENTATION({self.corpo},'Body','SweptSolid',({solido}))")
+            forma = self._e(f'IFCPRODUCTDEFINITIONSHAPE($,$,({rappr}))')
+            el = self._e(f"IFCBUILDINGELEMENTPROXY('{guid()}',$,{t(nome)},$,$,{posa},{forma},$,.NOTDEFINED.)")
+            if proprieta:
+                p = [self._e(f'IFCPROPERTYSINGLEVALUE({t(n)},$,{valore(v)},$)') for n, v in proprieta.items()]
+                pset = self._e(f"IFCPROPERTYSET('{guid()}',$,'Pset_Rilievo',$,({','.join(p)}))")
+                self._e(f"IFCRELDEFINESBYPROPERTIES('{guid()}',$,$,$,({el}),{pset})")
+            self.elementi.append(el)
+            return el
+        return self._elemento('IFCBUILDINGELEMENTPROXY', nome, posa, solido, 'SweptSolid', 'NOTDEFINED', None, None,
+                              proprieta, colore)
+
     def generico(self, nome, vertici, triangoli, proprieta=None, colore=None):
         """Cio' che non e' una forma semplice: superficie a triangoli (coordinate del mondo)."""
         v = np.asarray(vertici, float)

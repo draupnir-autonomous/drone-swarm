@@ -157,6 +157,12 @@ def normalizza(albero, nome, cartella_origine, avvisi):
         t = (u.text or '').strip()
         if t and '://' not in t and not os.path.isabs(t):
             u.text = 'file://' + os.path.normpath(os.path.join(cartella_origine, t))
+    # anche le texture dei materiali PBR (mondo_galleria.py, 19 dicembre 2026)
+    for tag in ('albedo_map', 'normal_map', 'roughness_map', 'metalness_map', 'emissive_map'):
+        for u in w.iter(tag):
+            t = (u.text or '').strip()
+            if t and '://' not in t and not os.path.isabs(t):
+                u.text = os.path.normpath(os.path.join(cartella_origine, t))
     return w
 
 

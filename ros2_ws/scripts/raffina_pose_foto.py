@@ -24,6 +24,7 @@ from PIL import Image
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
+from controllo_pose import scartate  # noqa: E402
 from fotoconsistenza import DA_NOSTRA_A_O3D, estrinseca  # noqa: E402
 from ricostruisci_mappa import pose_allo_scatto  # noqa: E402
 
@@ -42,7 +43,8 @@ def main():
     run = a.run.rstrip('/')
     cartella = a.cartella or glob.glob(os.path.join(run, 'gemelli', f'{a.oggetto:02d}_*'))[0]
     dati = json.load(open(os.path.join(run, 'grezzi', 'fotogrammi', 'pose.json')))
-    info, _ = pose_allo_scatto(dati['fotogrammi'], dati.get('telecamera'))
+    via = scartate(run)                        # foto con la posa sbagliata (controllo_pose.py): fuori anche qui
+    info, _ = pose_allo_scatto([f for f in dati['fotogrammi'] if f['file'] not in via], dati.get('telecamera'))
     isp = [i for i, f in enumerate(info) if f.get('ispezione') == a.oggetto]
     if not isp:
         sys.exit(f'[raffina_pose] nessuna foto d\'ispezione dell\'oggetto {a.oggetto}')

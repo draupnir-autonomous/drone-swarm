@@ -2,12 +2,16 @@
 """LE DUE MAPPE FINALI DI UNA MISSIONE (15 dicembre 2026, richiesta dell'utente: "alla fine voglio vedere le
 due mappe, con texture e nuvola di punti, e la percentuale di copertura con il tempo impiegato"). Dopo il
 volo, sulla run archiviata (POSTPRODUZIONE=1, meglio con RAFFINA=1):
+  0. controllo delle pose delle foto (controllo_pose.py, 19 dicembre 2026): quelle a oltre --scarta_pose m dalla
+     stima di PX4 (o dal percorso del lidar) restano fuori da nuvola, texture e gemelli ->
+     postproduzione/pose_scartate.json;
   1. nuvola di punti colorata dalle foto: con un Python che ha PyTorch e CUDA (PYTHON_GPU, di serie
      ~/.venv/drone_rl/bin/python) colora_gpu.py, TUTTI i punti di tutte le scansioni e tutte le foto sulla scheda
      video -> postproduzione/nuvola_tutti_i_punti.ply (parco 1144: 54 milioni di punti, 8097 foto, 7 minuti);
      senza, postproduzione.py (i punti del lidar a 2 cm, piu' il visore nel browser) -> nuvola_completa.ply;
   2. superficie con texture dalle foto: superficie_texture.py -> postproduzione/superficie_texture/;
-     (tutte le foto, anche quelle d'ispezione a 30 al secondo; --dirada_ispezione N per provare con meno)
+     (tutte le foto, anche quelle d'ispezione a 30 al secondo; --dirada_ispezione N per provare con meno;
+     con RAFFINA=1 superficie e pose delle foto raffinate, ricostruisci_mappa.superficie_e_pose)
   3. immagini delle due mappe col disegno esatto (disegno_esatto.py; quello di Open3D altera i colori):
      dall'alto e da due angoli -> postproduzione/mappe/;
   4. copertura contro il mondo VERO (simulazione: rel_mondo.sdf): la superficie vera dentro la zona che si
@@ -15,7 +19,7 @@ volo, sulla run archiviata (POSTPRODUZIONE=1, meglio con RAFFINA=1):
      ostacoli, entro 8 m), e quanta parte e' ricostruita (mappa entro 10 cm) e fotografata (vertice della
      mappa colorato dalle foto), per il suolo e per il resto; piu' tempi e strada (riassunto_missioni.py);
   5. postproduzione/riepilogo.json e riepilogo.txt.
-Uso: mappe_finali.py <run> [--salta_nuvola] [--salta_texture] [--dirada_ispezione 10]
+Uso: mappe_finali.py <run> [--salta_nuvola] [--salta_texture] [--dirada_ispezione 10] [--scarta_pose 0.10]
 """
 import argparse
 import json
@@ -30,6 +34,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
+import controllo_pose  # noqa: E402
 from disegno_esatto import Disegno, disegna_punti, guarda, intrinseca  # noqa: E402
 
 
@@ -185,12 +190,19 @@ def main():
     ap.add_argument('--salta_texture', action='store_true')
     ap.add_argument('--dirada_ispezione', type=int, default=1,
                     help='foto d\'ispezione usate per le mappe: una ogni N (1 = tutte, l\'utente: non scartarne nessuna)')
+    ap.add_argument('--scarta_pose', type=float, default=controllo_pose.SOGLIA,
+                    help='foto con la posa a piu\' di tanti m dalla stima di PX4 fuori dalle mappe (0 = tenerle tutte)')
     a = ap.parse_args()
     run = os.path.abspath(a.run.rstrip('/'))
     post = os.path.join(run, 'postproduzione')
     os.makedirs(post, exist_ok=True)
     t0 = time.time()
     riep = {'run': os.path.basename(run)}
+    # prima di tutto le foto con la posa sbagliata (controllo_pose.py), qui dove c'e' pyulog per leggere la stima di
+    # PX4: colora_gpu.py (Python di PyTorch, senza pyulog), superficie_texture.py e i gemelli leggono questo elenco
+    via = controllo_pose.scartate(run, a.scarta_pose, rifai=True)
+    riep['pose_scartate'] = {'foto': len(via), 'soglia_m': a.scarta_pose,
+                             'riferimenti': json.load(open(os.path.join(run, controllo_pose.FILE)))['riferimenti']}
     py = [sys.executable]
     if not a.salta_nuvola:
         gpu = os.path.expanduser(os.environ.get('PYTHON_GPU', '~/.venv/drone_rl/bin/python'))
@@ -209,6 +221,10 @@ def main():
                              str(a.dirada_ispezione)], os.path.join(post, 'texture.log'))
         righe = [x.strip() for x in open(os.path.join(post, 'texture.log')) if x.startswith('[texture]')]
         riep['texture'] = {'uscita': rc, 'secondi': round(s), 'ultima_riga': righe[-1] if righe else None}
+        sj = os.path.join(post, 'superficie_texture', 'superficie.json')
+        if rc == 0 and os.path.exists(sj):        # quale superficie e quali pose delle foto (raffinate o del volo)
+            riep['texture'].update({k: v for k, v in json.load(open(sj)).items()
+                                    if k in ('superficie', 'pose', 'foto_scartate')})
         print(f'[mappe_finali] superficie con texture ({round(s)} s): {riep["texture"]["ultima_riga"]}', flush=True)
     riep['texture_area'] = area_con_texture(run)
     if riep['texture_area']:

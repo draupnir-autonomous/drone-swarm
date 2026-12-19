@@ -1,0 +1,12 @@
+inizio:          2026-12-19 10:34:13
+fine:            2026-12-19 10:51:13
+comando:         ODOM_SOURCE=lio PIANIFICATORE=epic VEL_MAX=1.5 IMBARDATA_MAX=1.0 EPIC_PARAMETRI="MaxTiltAngle=0.2,foto_in_volo.deviazione=60.0,foto.raggio_max=6.0,foto.max_zone=16,foto.min_copertura=5,cieco.cono=60.0,meta.copia=true" SCANSIONI=1 SCANSIONI_VOXEL=0 GIRO_INIZIALE=0.5 MAPPA_REALISTICA=1 FOTO=1 TEMPO_SIM=1 GPU_EGL=1 PX4_VEL_MAX=1.80 PX4_TILT_MAX=30 RAFFINA=1 POSTPRODUZIONE=1 JETSON=0 FOTO_TUTTE=1 MAX_FLIGHT_Z=3.5 BAG_COMPLETO=1 ./scripts/run_multi_exploration.sh galleria 1
+droni:           1
+RTF medio:       1.00 (54 campioni)
+mondo:           galleria (/home/piero/Documents/Drone_AI_30-11-2026/ros2_ws/src/c2x_worlds/worlds/galleria.sdf)
+GPS in PX4:      spento
+GUI di Gazebo:   N
+macchina:        x86_64, clock CPU fissati: no
+esplorazione finita: 0/1 droni
+crash rilevati:      0
+divergenze FAST-LIO: 0

@@ -1,0 +1,76 @@
+POSE DELLE FOTO: STESSA TERNA DELLA SUPERFICIE E CONTROLLO DELLE POSE SBAGLIATE
+(16 e 19 dicembre 2026, pc-frasco; run di prova 2026-12-15_1345_parco_lio_v1.5_s1, 21054 foto, FOTO_TUTTE=1)
+
+1. TEXTURE CON RAFFINA=1: POSE DEL VOLO SULLA SUPERFICIE RAFFINATA (16 dic)
+Con RAFFINA=1 run_multi_exploration.sh fa della superficie raffinata quella principale
+(rel_mappa3d_1_1/mappa_realistica.ply; quella del volo resta in mappa_realistica_volo.ply), ma
+superficie_texture.py (chiamato da mappe_finali.py) e anteprime_texture.py prendevano le pose delle foto
+da grezzi/fotogrammi/pose.json, cioe' quelle del VOLO: raffina_mappa.py sposta scansioni e foto con la
+stessa correzione nel tempo, e ogni foto finiva spostata della correzione del suo istante. Al contrario
+postproduzione.colora_punti e gemello_digitale.scena_per_foto usavano la superficie raffinata per la vista
+libera con punti, gemelli e pose del volo. Le pose raffinate erano gia' nell'archivio:
+rel_mappa3d_1_1/pose_fotogrammi.json (archivia_run copia raffinata/fotogrammi/pose.json, con la chiave
+'raffinata'; dal_volo.sh fa lo stesso): non serve archiviare anche grezzi/raffinata, e' lo stesso file.
+Misure:
+- pose della telecamera raffinate contro quelle del volo: 2.81 cm in mediana, p95 5.03, max 8.55; rotazione
+  0.033 gradi in mediana, max 0.21 (gdl 4: solo imbardata e orizzontale).
+- spostamento della texture di prima sulla superficie (il raggio della telecamera vera per il pixel usato
+  colpisce la superficie in q; |q - c| pesato per area, nella zona, 65682 triangoli): mediana 26.6 mm (7-8
+  pixel della texture da 3.5 mm), p75 33.8, p95 58.7; oltre 2 cm il 72% dell'area, oltre 5 cm l'8%, oltre
+  10 cm il 2.3%. Fascia nord (y 12-16) ~6 cm. Mappa: mappa_spostamento.png.
+- cuciture fra triangoli vicini con foto diverse (toppa 9x9 da 5 mm, 25000 per variante): foto vicine nel
+  tempo uguali (NCC mediana 0.68-0.69); foto di passaggi diversi (>10 s) NCC mediana: superficie e pose
+  raffinate 0.080, come prima 0.049, tutto del volo 0.101. Cattive in tutti i casi: le domina altro.
+- auto 3 ispezionata (foto con correzione 4.7 cm): contro la foto vera 20.7 dB con le pose raffinate, 19.8
+  e 19.3 dB come prima (dalla posa del volo e da quella raffinata): cerchione doppio, cuciture rotte
+  (auto3_confronto.jpg, auto3_ingrandimento.jpg). Idrante (superfici uniformi): meno di 0.2 dB.
+- mappa intera, 80 foto sparse sulla missione: 18.11 dB contro 18.01 (meglio in 50/80) e 17.81 (67/80).
+- contro la verita': pose del volo 2.33 cm in mediana, raffinate 2.28 (fra passaggi diversi 2.02 contro
+  1.87); superfici 2.68 (del volo) e 2.79 cm (raffinata). In questa run il raffinamento cambia poco:
+  contava non mescolare le due terne.
+Correzione: ricostruisci_mappa.superficie_e_pose (superficie + pose nella stessa terna; superficie raffinata
+con accanto le pose del volo, archivi vecchi: la superficie del volo con un avviso) e superficie_del_volo
+(vista libera di nuvola e gemelli); superficie.json e riepilogo.json dicono quali pose; dal_volo.sh tiene
+mappa_realistica_volo.ply come run_multi; in run_multi_exploration.sh solo un commento.
+
+2. CONTROLLO DELLE POSE DELLE FOTO (19 dic, l'utente: "se si discostano di molto scarti quelle foto e basta")
+Contro la verita' di Gazebo 141 foto (0.7%; 273 oltre 10 cm) avevano la posa del corpo sbagliata di oltre 20
+cm, in 13 raffiche di 0.1-0.9 s (54, 84, 126, 177, 206, 253, 344, 391, 414, 500, 569, 607, 664 s dal primo
+scatto; fino a 2.1 m a 344 s): la posa della foto restava indietro e poi saltava (registratore), oppure la
+stima di FAST-LIO usciva di strada per ~1 s (scansioni comprese, fino a 1.8 m). La stima di PX4 (EKF2,
+vehicle_local_position) restava entro 5-6 cm dal vero (mediana 2.5 cm, p99 11).
+controllo_pose.py: la posa di ogni foto contro la stima di PX4 del registro della run (rel_ulog_1_0.ulg,
+stessi tempi in simulazione, traslata sulle foto), in orizzontale; senza registro o senza pyulog il percorso
+del lidar delle scansioni. Oltre 10 cm la foto resta fuori da texture, nuvola (colora_gpu.py,
+postproduzione.py) e gemelli (gemello_digitale.py, fotoconsistenza.py, raffina_pose_foto.py). Piu' del 10%
+fuori soglia: riferimento sospetto, nessuna scartata. Elenco in postproduzione/pose_scartate.json:
+mappe_finali.py lo rifa' all'inizio (--scarta_pose 0.10, 0 = tenere tutto), gli altri lo leggono.
+Contro la verita', soglia 10 cm (orizzontale; in 3D 249 e gli stessi 132):
+                          scartate  sbagliate >20 cm prese  >10 cm prese  giuste <5 cm scartate  max tenute
+  stima di PX4              240           132/141             210/273             0               22 cm
+  percorso del lidar        154           113/141             144/273             5              102 cm
+Non toccati: i colori per vertice di ricostruisci_mappa.py alla fine della missione (li' il registro di PX4
+non c'e' ancora) e anteprime_texture.py (sceglie le foto per indice).
+
+PROVE (su una copia della run con collegamenti, niente scritto nella run vera)
+- le 125 run archiviate con pose.json: solo 2026-12-15_1144 e 1345 passano alle pose raffinate (e alla
+  superficie del volo per la vista libera); caso finto superficie raffinata + pose del volo: ripiego con
+  avviso; dal_volo.sh passo 2 con file finti (con e senza raffinamento, --solo_post rifatto).
+- controllo_pose.py: registro di PX4 (240), senza registro (154, lidar), Python di colora_gpu senza pyulog
+  (ripiega sul lidar), run senza foto, soglia 0, soglia diversa da quella del file (ricalcolo).
+- mappe_finali.py completo (24 minuti): 240 foto scartate (riepilogo.json: pose_scartate); nuvola sulla GPU
+  con 20814 foto (95.5% dei 70 milioni di punti colorati, 791 s); texture con le pose raffinate senza le 240
+  (610 s): nella zona della missione 99.2% con texture come prima, sulla mappa intera 89.9% invece di 90.8%
+  (fuori zona: superfici viste solo dalle foto con la posa sbagliata); copertura invariata.
+- gemello_digitale.py sull'idrante (impostazioni ridotte: 47 s), fotoconsistenza.py, raffina_pose_foto.py.
+- copertura di mappe_finali invariata (0.786 / 0.829 / 0.82) con i modelli del progetto.
+
+DA RIFARE (~25 minuti a run per le mappe con FOTO_TUTTE=1, ~1 ora per i gemelli):
+  /usr/bin/python3 ros2_ws/scripts/mappe_finali.py risultati_prova/2026-12-15_1345_parco_lio_v1.5_s1
+  /usr/bin/python3 ros2_ws/scripts/mappe_finali.py risultati_prova/2026-12-15_1144_parco_lio_v1.5_s1
+e, se servono, i gemelli (gemello_digitale.py <run>): anche loro ora senza le foto con la posa sbagliata.
+Le altre run (senza RAFFINA) cambiano solo per il controllo delle pose.
+
+Immagini e misure: auto3_*.jpg, mappa_spostamento.png, coerenza.json, spostamento.json,
+fotoconsistenza_mappa.json. I programmi della verifica (con percorsi assoluti di pc-frasco, non per il
+repo) restano in .claude/worktrees/awesome-chatelet-24f71e/correzione_pose_texture/verifica/.

@@ -334,7 +334,9 @@ archivia_run() {
       cp -r "$MAPPA_DIR/fotogrammi" "$dst/grezzi/" 2>/dev/null
       cp "$MAPPA_DIR"/punti.npz "$MAPPA_DIR"/scansioni.npz "$dst/grezzi/" 2>/dev/null
     fi
-    # RAFFINA=1: la mappa raffinata e' quella principale, quella del volo resta accanto
+    # RAFFINA=1: la mappa raffinata e' quella principale, quella del volo resta accanto. pose_fotogrammi.json e'
+    # sempre nella terna di mappa_realistica.ply (qui le pose raffinate): superficie_texture.py le usa con le foto
+    # di grezzi/fotogrammi, dove le pose sono del volo (ricostruisci_mappa.superficie_e_pose, 16 dicembre 2026)
     if [ -f "$MAPPA_DIR/raffinata/mappa_realistica.ply" ]; then
       mv "$dmappa/mappa_realistica.ply" "$dmappa/mappa_realistica_volo.ply" 2>/dev/null
       cp "$MAPPA_DIR"/raffinata/anteprima_*.png "$MAPPA_DIR/raffinata/mappa_realistica.ply" \
